@@ -1,0 +1,16 @@
+.build/
+dist/
+xcuserdata/
+*.xcuserstate
+.DS_Store
+
+# 本地配置、上传历史和签名材料
+.env
+.env.*
+!.env.example
+configuration.json
+history.json
+*.p12
+*.pfx
+*.pem
+*.key
