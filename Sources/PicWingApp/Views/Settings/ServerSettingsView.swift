@@ -7,19 +7,26 @@ struct ServerSettingsView: View {
     @State private var isCheckingHealth = false
     @State private var healthResultMessage: String?
     @State private var healthResultOK: Bool?
+    @State private var uploadTestTask: Task<Void, Never>?
+    @State private var uploadTestMessage: String?
+    @State private var uploadTestOK = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                SettingsPageTitle(title: "本地服务", subtitle: "将 PicWing 接入 Typora、Obsidian 和命令行脚本。")
+                SettingsPageTitle(title: "本地服务", subtitle: "使用PicGo接口接入Typora、Obsidian或命令行脚本。")
 
                 serverHeroCard
+                verificationCard
                 endpointCard
                 integrationsCard
             }
             .frame(maxWidth: 680, alignment: .leading)
             .padding(28)
         }
+        .onChange(of: appState.serverStatus) { _, _ in resetResults() }
+        .onChange(of: appState.configuration.activeProvider) { _, _ in resetResults() }
+        .onDisappear { uploadTestTask?.cancel() }
     }
 
     private var serverHeroCard: some View {
@@ -33,7 +40,7 @@ struct ServerSettingsView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(appState.serverStatus.isRunning ? "PicGo 兼容服务运行中" : "PicGo 兼容服务未运行")
+                    Text(appState.serverStatus.editorIntegrationLabel)
                         .font(.system(size: 14.5, weight: .semibold))
                     Text(appState.serverStatusMessage)
                         .font(.system(size: 12, design: .monospaced))
@@ -70,39 +77,6 @@ struct ServerSettingsView: View {
                 .buttonStyle(.bordered)
 
                 Spacer()
-
-                Button {
-                    checkHealth()
-                } label: {
-                    HStack(spacing: 5) {
-                        if isCheckingHealth {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "waveform.path.ecg")
-                        }
-                        Text("测试本地服务")
-                    }
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Color(red: 0.16, green: 0.72, blue: 0.46))
-                .disabled(isCheckingHealth || !appState.serverStatus.isRunning)
-            }
-
-            if let healthResultMessage {
-                HStack(spacing: 6) {
-                    Image(systemName: healthResultOK == true ? "checkmark.circle.fill" : "xmark.circle.fill")
-                        .foregroundStyle(healthResultOK == true ? .green : .red)
-                    Text(healthResultMessage)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(healthResultOK == true ? .green : .red)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill((healthResultOK == true ? Color.green : Color.red).opacity(0.1))
-                )
             }
 
             Divider()
@@ -112,6 +86,48 @@ struct ServerSettingsView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private var verificationCard: some View {
+        SettingsCard("验证接入") {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("本地连通").font(.callout.weight(.semibold))
+                    Text("检查本地接口是否能响应。")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(isCheckingHealth ? "正在检查…" : "检查本地连通") { checkHealth() }
+                    .disabled(isCheckingHealth || !appState.serverStatus.isRunning)
+            }
+            if let healthResultMessage {
+                verificationMessage(healthResultMessage, passed: healthResultOK == true)
+            }
+
+            Divider()
+
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("图片上传").font(.callout.weight(.semibold))
+                    Text("通过本地接口向当前图床写入测试图，再检查公开链接。")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(uploadTestTask == nil ? "验证图片上传" : "正在验证…") { testUpload() }
+                    .disabled(uploadTestTask != nil || !appState.serverStatus.isRunning
+                              || appState.configuration.activeProvider == nil || appState.isUploading)
+            }
+            if let uploadTestMessage {
+                verificationMessage(uploadTestMessage, passed: uploadTestOK)
+            }
+        }
+    }
+
+    private func verificationMessage(_ message: String, passed: Bool) -> some View {
+        Label(message, systemImage: passed ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+            .font(.callout)
+            .foregroundStyle(passed ? .green : .orange)
+            .textSelection(.enabled)
     }
 
     private var endpointCard: some View {
@@ -208,17 +224,48 @@ struct ServerSettingsView: View {
     private func checkHealth() {
         isCheckingHealth = true
         healthResultMessage = nil
+        let status = appState.serverStatus
         Task {
+            defer { isCheckingHealth = false }
             let result = await appState.checkLocalServerHealth()
+            guard appState.serverStatus == status else { return }
             switch result {
             case .success(let latencyMs):
                 healthResultOK = true
-                healthResultMessage = "心跳正常 · /heartbeat 响应耗时 \(latencyMs) ms"
+                healthResultMessage = "本地服务可达（\(latencyMs)毫秒）"
             case .failure(let error):
                 healthResultOK = false
                 healthResultMessage = "无法连接本地服务：\(error.localizedDescription)"
             }
-            isCheckingHealth = false
         }
+    }
+
+    private func testUpload() {
+        uploadTestMessage = nil
+        uploadTestTask = Task {
+            defer { uploadTestTask = nil }
+            do {
+                let result = try await appState.testLocalUpload()
+                guard !Task.isCancelled else { return }
+                uploadTestOK = result.success
+                if result.success {
+                    uploadTestMessage = "测试图片上传成功，公开链接可访问。"
+                } else if let uploaded = result.uploaded?.first {
+                    uploadTestMessage = uploaded.linkWarning ?? "测试图片已写入，请到上传历史检查链接。"
+                } else {
+                    uploadTestMessage = result.message ?? "未能写入测试图片。"
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                uploadTestOK = false
+                uploadTestMessage = "上传验证失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func resetResults() {
+        healthResultMessage = nil
+        uploadTestMessage = nil
+        uploadTestTask?.cancel()
     }
 }

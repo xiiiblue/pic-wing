@@ -61,6 +61,8 @@ final class BatchUploadTests: XCTestCase {
         try await waitUntil { fixture.app.canRetryUpload }
         XCTAssertEqual(fixture.pasteboard.string(forType: .string), "new clipboard contents")
         XCTAssertEqual(fixture.app.history.map(\.filename), ["first.png"])
+        XCTAssertEqual(fixture.app.uploadItems.map(\.state.title), ["已完成", "未完成"])
+        XCTAssertEqual(fixture.app.retryUploadCount, 1)
 
         fixture.app.retryFailedUploads()
         try await waitUntil { fixture.app.history.count == 2 && !fixture.app.isUploading }
@@ -72,6 +74,50 @@ final class BatchUploadTests: XCTestCase {
         XCTAssertFalse(fixture.app.canRetryUpload)
     }
 
+    @MainActor
+    func testBatchOverlapsLinkChecksAndKeepsInputOrderAndLinkWarnings() async throws {
+        let fixture = try makeFixture(unreachablePrefix: "second-", delayedChecks: true)
+        defer { cleanUp(fixture) }
+        let paths = try ["first", "second", "third", "fourth"].map { try writePNG($0, in: fixture.directory) }
+
+        do {
+            _ = try await fixture.app.uploadForPicGo(paths: paths)
+            XCTFail("公开链接失败时应返回单项警告")
+        } catch let error as PicGoBatchUploadError {
+            XCTAssertEqual(error.uploaded.map(\.index), [0, 1, 2, 3])
+            XCTAssertEqual(error.uploaded.map { $0.linkWarning != nil }, [false, true, false, false])
+        }
+
+        let peak = await fixture.provider.peakLinkChecks
+        XCTAssertGreaterThan(peak, 1)
+        XCTAssertLessThanOrEqual(peak, 3)
+        XCTAssertEqual(fixture.app.uploadItems.map(\.state.title), ["已完成", "已写入 · 链接待检查", "已完成", "已完成"])
+        XCTAssertEqual(fixture.app.history.map(\.filename), ["fourth.png", "third.png", "second.png", "first.png"])
+        XCTAssertEqual(fixture.app.history.filter { $0.linkWarning != nil }.map(\.filename), ["second.png"])
+    }
+
+    @MainActor
+    func testCancellingWhileCheckingLinksRetriesOnlyUnwrittenFiles() async throws {
+        let fixture = try makeFixture(delayedChecks: true)
+        defer { cleanUp(fixture) }
+        let paths = try ["first", "second", "third", "fourth"].map { try writePNG($0, in: fixture.directory) }
+        fixture.app.uploadFiles(paths.map { URL(fileURLWithPath: $0) })
+
+        try await waitUntil { fixture.app.uploadItems.first?.state == .checkingLink }
+        fixture.app.cancelManualUpload()
+        try await waitUntil { fixture.app.canRetryUpload }
+        let written = await fixture.provider.objectKeys
+        XCTAssertFalse(written.isEmpty)
+        XCTAssertEqual(fixture.app.history.count, written.count)
+        XCTAssertEqual(fixture.app.retryUploadCount, paths.count - written.count)
+
+        fixture.app.retryFailedUploads()
+        try await waitUntil { fixture.app.history.count == paths.count && !fixture.app.isUploading }
+        let allWrites = await fixture.provider.objectKeys
+        XCTAssertEqual(allWrites.count, paths.count)
+        XCTAssertEqual(Set(allWrites).count, paths.count)
+    }
+
     private struct Fixture {
         let app: AppState
         let history: HistoryStore
@@ -81,13 +127,19 @@ final class BatchUploadTests: XCTestCase {
     }
 
     @MainActor
-    private func makeFixture(failingPrefix: String? = nil, failOnlyOnce: Bool = false) throws -> Fixture {
+    private func makeFixture(
+        failingPrefix: String? = nil, failOnlyOnce: Bool = false,
+        unreachablePrefix: String? = nil, delayedChecks: Bool = false
+    ) throws -> Fixture {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let config = ConfigurationStore(fileURL: directory.appendingPathComponent("configuration.json"))
         let history = HistoryStore(fileURL: directory.appendingPathComponent("history.json"))
         try config.save(AppConfiguration(providers: [.s3Template()], namingTemplate: "{filename}.{ext}"))
         let pasteboard = NSPasteboard.withUniqueName()
-        let provider = TestStorageProvider(failingPrefix: failingPrefix, failOnlyOnce: failOnlyOnce)
+        let provider = TestStorageProvider(
+            failingPrefix: failingPrefix, failOnlyOnce: failOnlyOnce,
+            unreachablePrefix: unreachablePrefix, delayedChecks: delayedChecks
+        )
         let app = AppState(configurationStore: config, historyStore: history, pasteboard: pasteboard) { _ in provider }
         return Fixture(app: app, history: history, directory: directory, pasteboard: pasteboard, provider: provider)
     }
@@ -120,11 +172,17 @@ private actor TestStorageProvider: StorageProvider {
     let name = "本地图床替身"
     let failingPrefix: String?
     let failOnlyOnce: Bool
+    let unreachablePrefix: String?
+    let delayedChecks: Bool
     private(set) var objectKeys: [String] = []
+    private(set) var peakLinkChecks = 0
+    private var activeLinkChecks = 0
 
-    init(failingPrefix: String?, failOnlyOnce: Bool) {
+    init(failingPrefix: String?, failOnlyOnce: Bool, unreachablePrefix: String?, delayedChecks: Bool) {
         self.failingPrefix = failingPrefix
         self.failOnlyOnce = failOnlyOnce
+        self.unreachablePrefix = unreachablePrefix
+        self.delayedChecks = delayedChecks
     }
 
     func upload(data: Data, objectKey: String, contentType: String) async throws -> URL {
@@ -137,4 +195,17 @@ private actor TestStorageProvider: StorageProvider {
     }
 
     func testConnection() async throws -> Bool { true }
+
+    func validatePublicURL(_ url: URL) async throws {
+        if delayedChecks {
+            activeLinkChecks += 1
+            peakLinkChecks = max(peakLinkChecks, activeLinkChecks)
+            defer { activeLinkChecks -= 1 }
+            let delay = url.lastPathComponent.hasPrefix("first-") ? 160 : 80
+            try await Task.sleep(for: .milliseconds(delay))
+        }
+        if let unreachablePrefix, url.lastPathComponent.hasPrefix(unreachablePrefix) {
+            throw StorageProviderError.unreadableImageURL
+        }
+    }
 }

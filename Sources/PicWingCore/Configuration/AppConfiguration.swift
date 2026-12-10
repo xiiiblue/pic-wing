@@ -208,34 +208,37 @@ public enum ProviderFactoryError: Error, LocalizedError, Equatable {
 public enum RuntimeProviderFactory {
     public static func makeProvider(
         from configuration: ProviderConfiguration,
-        keychain: KeychainStore
+        keychain: KeychainStore,
+        secretOverride: String? = nil
     ) throws -> any StorageProvider {
+        func resolveSecret() throws -> String {
+            if let secretOverride, !secretOverride.isEmpty { return secretOverride }
+            guard let secret = try keychain.readSecret(account: configuration.secretAccount), !secret.isEmpty else {
+                throw ProviderFactoryError.missingSecret(providerName: configuration.name)
+            }
+            return secret
+        }
+
         switch configuration.kind {
         case .s3:
             guard let s3 = configuration.s3 else {
                 throw ProviderFactoryError.malformedProviderConfiguration("缺少 S3 参数")
             }
-            guard let secret = try keychain.readSecret(account: configuration.secretAccount), !secret.isEmpty else {
-                throw ProviderFactoryError.missingSecret(providerName: configuration.name)
-            }
             return S3CompatibleProvider(
                 id: configuration.id,
                 name: configuration.name,
                 config: s3,
-                secretAccessKey: secret
+                secretAccessKey: try resolveSecret()
             )
         case .github:
             guard let github = configuration.github else {
                 throw ProviderFactoryError.malformedProviderConfiguration("缺少 GitHub 参数")
             }
-            guard let token = try keychain.readSecret(account: configuration.secretAccount), !token.isEmpty else {
-                throw ProviderFactoryError.missingSecret(providerName: configuration.name)
-            }
             return GitHubProvider(
                 id: configuration.id,
                 name: configuration.name,
                 config: github,
-                token: token
+                token: try resolveSecret()
             )
         }
     }

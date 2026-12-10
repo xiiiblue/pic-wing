@@ -44,7 +44,7 @@ public struct UploadOutcome: Sendable, Equatable {
     public let mimeType: String
     public let processedByteCount: Int
     public let thumbnailData: Data?
-    public let linkWarning: String?
+    public fileprivate(set) var linkWarning: String?
 
     public init(
         objectKey: String,
@@ -77,6 +77,15 @@ public enum UploadServiceError: Error, LocalizedError, Equatable {
     }
 }
 
+public enum UploadStage: Sendable {
+    case uploading
+    case checkingLink
+}
+
+public struct UploadReceipt: Sendable {
+    fileprivate let outcome: UploadOutcome
+}
+
 public struct UploadService: Sendable {
     public let provider: any StorageProvider
     private let imageProcessor: ImageProcessor
@@ -94,8 +103,22 @@ public struct UploadService: Sendable {
 
     public func upload(
         data: Data, originalFilename: String, options: UploadOptions,
-        date: Date = Date(), id: UUID = UUID()
+        date: Date = Date(), id: UUID = UUID(),
+        onStage: (@Sendable (UploadStage) async -> Void)? = nil
     ) async throws -> UploadOutcome {
+        let receipt = try await transfer(
+            data: data, originalFilename: originalFilename, options: options, date: date, id: id,
+            onWriting: { await onStage?(.uploading) }
+        )
+        await onStage?(.checkingLink)
+        return await checkPublicLink(receipt)
+    }
+
+    public func transfer(
+        data: Data, originalFilename: String, options: UploadOptions,
+        date: Date = Date(), id: UUID = UUID(),
+        onWriting: (@Sendable () async -> Void)? = nil
+    ) async throws -> UploadReceipt {
         guard !data.isEmpty else { throw UploadServiceError.emptyInput }
 
         let processed = try imageProcessor.process(
@@ -114,6 +137,7 @@ public struct UploadService: Sendable {
             date: date,
             uuid: id
         )
+        await onWriting?()
         try Task.checkCancellation()
         let remoteURL = try await provider.upload(
             data: processed.data,
@@ -127,25 +151,27 @@ public struct UploadService: Sendable {
             format: options.outputFormat
         )
         let thumbnailData = imageProcessor.makeThumbnail(data: processed.data)
-        let linkWarning: String?
-        do {
-            try await provider.validatePublicURL(remoteURL)
-            linkWarning = nil
-        } catch is CancellationError {
-            linkWarning = "上传完成，链接检查已取消。"
-        } catch {
-            linkWarning = "上传完成，公开链接检查失败。\(error.localizedDescription)"
-        }
-
-        return UploadOutcome(
+        return UploadReceipt(outcome: UploadOutcome(
             objectKey: objectKey,
             remoteURL: remoteURL,
             formattedOutput: formattedOutput,
             originalFilename: originalFilename,
             mimeType: processed.mimeType,
             processedByteCount: processed.data.count,
-            thumbnailData: thumbnailData,
-            linkWarning: linkWarning
-        )
+            thumbnailData: thumbnailData
+        ))
+    }
+
+    public func checkPublicLink(_ receipt: UploadReceipt) async -> UploadOutcome {
+        var outcome = receipt.outcome
+        do {
+            try Task.checkCancellation()
+            try await provider.validatePublicURL(outcome.remoteURL)
+        } catch is CancellationError {
+            outcome.linkWarning = "上传完成，链接检查已取消。"
+        } catch {
+            outcome.linkWarning = "公开链接检查失败。请检查访问权限或CDN地址。\(error.localizedDescription)"
+        }
+        return outcome
     }
 }

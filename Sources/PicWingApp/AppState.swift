@@ -55,8 +55,14 @@ private struct UploadBatch: Sendable {
     let options: UploadOptions
 }
 
+private struct CompletedUpload: Sendable {
+    let index: Int
+    let outcome: UploadOutcome
+    let timestamp: Date
+}
+
 private struct UploadBatchResult {
-    var completed: [(index: Int, outcome: UploadOutcome)] = []
+    var completed: [CompletedUpload] = []
     var failed: [UploadInput] = []
     var firstError: String?
     var historyError: String?
@@ -84,7 +90,51 @@ private struct UploadBatchResult {
 struct UploadProgress: Equatable {
     let completed: Int
     let total: Int
-    let currentFilename: String
+    let currentItem: UploadItemProgress?
+}
+
+struct UploadItemProgress: Equatable, Identifiable {
+    enum State: Equatable {
+        case waiting
+        case processing
+        case uploading
+        case checkingLink
+        case completed
+        case linkWarning(String)
+        case failed(String)
+        case cancelled
+
+        var title: String {
+            switch self {
+            case .waiting: return "等待处理"
+            case .processing: return "正在处理图片"
+            case .uploading: return "正在上传"
+            case .checkingLink: return "正在检查公开链接"
+            case .completed: return "已完成"
+            case .linkWarning: return "已写入 · 链接待检查"
+            case .failed: return "未完成"
+            case .cancelled: return "已取消"
+            }
+        }
+
+        var detail: String? {
+            switch self {
+            case .linkWarning(let message), .failed(let message): return message
+            default: return nil
+            }
+        }
+
+        var isFinished: Bool {
+            switch self {
+            case .completed, .linkWarning, .failed, .cancelled: return true
+            default: return false
+            }
+        }
+    }
+
+    let id: UUID
+    let filename: String
+    var state: State = .waiting
 }
 
 enum StatusBarFeedback: Equatable {
@@ -105,21 +155,21 @@ enum ServerStatus: Equatable {
         return false
     }
 
-    var shortLabel: String {
-        switch self {
-        case .stopped: return "服务已停止"
-        case .starting: return "启动中…"
-        case .running(let port): return ":\(port)"
-        case .failed: return "启动失败"
-        }
-    }
-
     var detailLabel: String {
         switch self {
-        case .stopped: return "已停止"
+        case .stopped: return "可按需开启，菜单栏上传可独立使用。"
         case .starting: return "正在启动…"
         case .running(let port): return "运行中 · 127.0.0.1:\(port)"
         case .failed(let message): return "启动失败：\(message)"
+        }
+    }
+
+    var editorIntegrationLabel: String {
+        switch self {
+        case .stopped: return "编辑器接入未开启"
+        case .starting: return "编辑器接入启动中"
+        case .running: return "编辑器接入已开启"
+        case .failed: return "编辑器接入启动失败"
         }
     }
 }
@@ -147,6 +197,7 @@ enum AppStateError: Error, LocalizedError {
     case imageTooLarge(String)
     case tooManyImages
     case invalidFilePath
+    case invalidLocalUploadResponse
 
     var errorDescription: String? {
         switch self {
@@ -160,6 +211,7 @@ enum AppStateError: Error, LocalizedError {
         case .imageTooLarge(let name): return "图片超过 50 MB：\(name)"
         case .tooManyImages: return "每次最多上传 100 张图片"
         case .invalidFilePath: return "本地上传接口需要图片的绝对路径"
+        case .invalidLocalUploadResponse: return "没有收到有效的本地上传结果"
         }
     }
 }
@@ -173,7 +225,7 @@ final class AppState: ObservableObject {
     }
     @Published private(set) var history: [UploadRecord] = []
     @Published private(set) var isUploading = false
-    @Published private(set) var uploadProgress: UploadProgress?
+    @Published private(set) var uploadItems: [UploadItemProgress] = []
     @Published private(set) var statusFeedback: StatusBarFeedback = .idle
     @Published var lastErrorMessage: String?
     @Published private(set) var serverStatus: ServerStatus = .stopped
@@ -190,7 +242,17 @@ final class AppState: ObservableObject {
     var serverStatusMessage: String { serverStatus.detailLabel }
     var dataDirectoryURL: URL { configurationStore.url.deletingLastPathComponent() }
     var canRetryUpload: Bool { retryBatch != nil && !isUploading }
+    var retryUploadCount: Int { retryBatch?.inputs.count ?? 0 }
     var canCancelUpload: Bool { manualUploadTask != nil && isUploading }
+    var uploadProgress: UploadProgress? {
+        guard isUploading, !uploadItems.isEmpty else { return nil }
+        let current = uploadItems.first { $0.state == .processing || $0.state == .uploading }
+            ?? uploadItems.first { $0.state == .checkingLink }
+        return UploadProgress(
+            completed: uploadItems.filter { $0.state.isFinished }.count,
+            total: uploadItems.count, currentItem: current
+        )
+    }
     var localUploadReadiness: String {
         guard let provider = configuration.activeProvider else { return "上传未就绪 · 请先添加图床" }
         return "当前图床 · \(provider.name) · 上传时检查写入和链接"
@@ -502,39 +564,22 @@ final class AppState: ObservableObject {
     }
 
     func testProvider(_ providerConfiguration: ProviderConfiguration, secret: String?) async throws -> Bool {
-        let effectiveSecret: String
-        if let secret, !secret.isEmpty {
-            effectiveSecret = secret
-        } else if let storedSecret = try keychain.readSecret(account: providerConfiguration.secretAccount), !storedSecret.isEmpty {
-            effectiveSecret = storedSecret
-        } else {
-            throw ProviderFactoryError.missingSecret(providerName: providerConfiguration.name)
-        }
-
-        let provider: any StorageProvider
-        switch providerConfiguration.kind {
-        case .s3:
-            guard let s3 = providerConfiguration.s3 else {
-                throw ProviderFactoryError.malformedProviderConfiguration("缺少 S3 参数")
-            }
-            provider = S3CompatibleProvider(
-                id: providerConfiguration.id,
-                name: providerConfiguration.name,
-                config: s3,
-                secretAccessKey: effectiveSecret
-            )
-        case .github:
-            guard let github = providerConfiguration.github else {
-                throw ProviderFactoryError.malformedProviderConfiguration("缺少 GitHub 参数")
-            }
-            provider = GitHubProvider(
-                id: providerConfiguration.id,
-                name: providerConfiguration.name,
-                config: github,
-                token: effectiveSecret
-            )
-        }
+        let provider = try RuntimeProviderFactory.makeProvider(
+            from: providerConfiguration, keychain: keychain, secretOverride: secret
+        )
         return try await provider.testConnection()
+    }
+
+    func uploadProviderTestImage(
+        _ configuration: ProviderConfiguration, secret: String?, onStage: @escaping @Sendable (UploadStage) async -> Void
+    ) async throws -> UploadOutcome {
+        let provider = try RuntimeProviderFactory.makeProvider(
+            from: configuration, keychain: keychain, secretOverride: secret
+        )
+        return try await UploadService(provider: provider).upload(
+            data: Self.testImage, originalFilename: Self.testImageFilename,
+            options: UploadOptions(namingTemplate: "picwing-test/{filename}-{uuid}.{ext}"), onStage: onStage
+        )
     }
 
     func localUploadEndpointString() -> String {
@@ -645,6 +690,39 @@ final class AppState: ObservableObject {
         }
     }
 
+    func testLocalUpload() async throws -> PicGoUploadResponse {
+        guard actualServerPort != nil, let url = URL(string: localUploadEndpointString()) else {
+            throw AppStateError.serverStopped
+        }
+        guard configuration.activeProvider != nil else { throw AppStateError.noActiveProvider }
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let image = directory.appendingPathComponent(Self.testImageFilename)
+        try Self.testImage.write(to: image)
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(try localUploadToken(), forHTTPHeaderField: "X-PicGo-Secret")
+        request.httpBody = try JSONEncoder().encode(["list": [image.path]])
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let result = try JSONDecoder().decode(PicGoUploadResponse.self, from: data)
+        if result.success {
+            guard let http = response as? HTTPURLResponse,
+                  (200..<300).contains(http.statusCode),
+                  result.result.count == 1 else { throw AppStateError.invalidLocalUploadResponse }
+        }
+        return result
+    }
+
+    private static let testImageFilename = "PicWing-test.png"
+
+    // 72 × 72 PNG测试图。两种验证入口共用同一张图。
+    private static let testImage = Data(base64Encoded: """
+        iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAIAAADajyQQAAAAuElEQVR42u3Zyw0DIQwFQDeTylJ+inAqSMTCetck88QNDgxIFp94PF8/2QIMDAwMDAwMDAwMDAwMbCtYfsjesPyaXWE5kP1gORywBrA8mD1gOZXusFxIX9jIvC+zRYe9qrCBXaI60RbdVGfZorpgTHSdYou7ymB1kYzqk/v0gEVbCezofawRbHyZF2HTtqi+Pi4Om7Z5GgADAwMDAwMDAwMD+3eYP2gwMDAwMDAwMDAwMDAwMLAb2hvjI3rxCZOQZwAAAABJRU5ErkJggg==
+        """)!
+
     func applyHotKeySettings() {
         hotKeyManager.unregister()
         guard configuration.globalHotKeyEnabled else { return }
@@ -746,6 +824,9 @@ final class AppState: ObservableObject {
                 }
             } catch {
                 self.retryBatch = batch
+                self.uploadItems = batch.inputs.map {
+                    UploadItemProgress(id: $0.id, filename: $0.filename, state: .failed(error.localizedDescription))
+                }
                 self.uploadSummary = error.localizedDescription
                 self.notifyFailure(error)
             }
@@ -755,63 +836,100 @@ final class AppState: ObservableObject {
     private func performUploads(_ batch: UploadBatch) async throws -> UploadBatchResult {
         guard !isUploading else { throw AppStateError.uploadAlreadyInProgress }
         isUploading = true
+        uploadItems = batch.inputs.map { UploadItemProgress(id: $0.id, filename: $0.filename) }
         feedbackResetTask?.cancel()
         statusFeedback = .uploading
         defer {
             isUploading = false
-            uploadProgress = nil
         }
 
         let provider = try makeRuntimeProvider(batch.provider)
         let service = UploadService(provider: provider)
         var result = UploadBatchResult()
 
-        for (index, input) in batch.inputs.enumerated() {
-            if Task.isCancelled {
-                result.failed.append(contentsOf: batch.inputs[index...])
-                if result.firstError == nil { result.firstError = "上传已取消" }
-                break
-            }
-
-            uploadProgress = UploadProgress(completed: index, total: batch.inputs.count, currentFilename: input.filename)
-            do {
-                let data = try await input.readData()
-                var options = batch.options
-                if input.isClipboardTIFF && options.imageOutputFormat == .original {
-                    options.imageOutputFormat = .png
+        // 保持图床写入顺序，允许同一小组的公开链接检查重叠。
+        let verificationLimit = 3
+        for start in stride(from: 0, to: batch.inputs.count, by: verificationLimit) {
+            if Task.isCancelled { break }
+            let end = min(start + verificationLimit, batch.inputs.count)
+            let confirmed = await withTaskGroup(of: CompletedUpload.self) { group in
+                for index in start..<end {
+                    if Task.isCancelled { break }
+                    let input = batch.inputs[index]
+                    uploadItems[index].state = .processing
+                    do {
+                        let data = try await input.readData()
+                        var options = batch.options
+                        if input.isClipboardTIFF && options.imageOutputFormat == .original {
+                            options.imageOutputFormat = .png
+                        }
+                        let receipt = try await service.transfer(
+                            data: data, originalFilename: input.filename, options: options, date: input.date, id: input.id
+                        ) { @MainActor [weak self] in
+                            self?.uploadItems[index].state = .uploading
+                        }
+                        uploadItems[index].state = .checkingLink
+                        let timestamp = Date()
+                        group.addTask { [weak self] in
+                            let outcome = await service.checkPublicLink(receipt)
+                            await self?.finishLinkCheck(outcome, index: index)
+                            return CompletedUpload(index: index, outcome: outcome, timestamp: timestamp)
+                        }
+                    } catch {
+                        result.failed.append(input)
+                        uploadItems[index].state = Task.isCancelled ? .cancelled : .failed(error.localizedDescription)
+                        if result.firstError == nil {
+                            result.firstError = Task.isCancelled ? "上传已取消" : "\(input.filename)：\(error.localizedDescription)"
+                        }
+                    }
                 }
-                let outcome = try await service.upload(data: data, originalFilename: input.filename, options: options,
-                                                       date: input.date, id: input.id)
-                result.completed.append((index, outcome))
-                let record = UploadRecord(
-                    filename: input.filename,
-                    remoteURL: outcome.remoteURL,
-                    formattedOutput: outcome.formattedOutput,
+
+                var confirmed: [CompletedUpload] = []
+                for await item in group {
+                    confirmed.append(item)
+                }
+                return confirmed.sorted { $0.index < $1.index }
+            }
+            result.completed.append(contentsOf: confirmed)
+
+            let records = confirmed.reversed().map { item in
+                UploadRecord(
+                    filename: item.outcome.originalFilename,
+                    remoteURL: item.outcome.remoteURL,
+                    formattedOutput: item.outcome.formattedOutput,
                     providerID: provider.id,
                     providerName: provider.name,
-                    localThumbnailData: outcome.thumbnailData,
-                    linkWarning: outcome.linkWarning
+                    timestamp: item.timestamp,
+                    localThumbnailData: item.outcome.thumbnailData,
+                    linkWarning: item.outcome.linkWarning
                 )
-                await recordUpload(record)
-            } catch {
-                result.failed.append(input)
-                if result.firstError == nil {
-                    result.firstError = Task.isCancelled ? "上传已取消" : "\(input.filename)：\(error.localizedDescription)"
-                }
             }
+            await recordUploads(records)
+        }
+        if Task.isCancelled {
+            for index in uploadItems.indices where uploadItems[index].state == .waiting {
+                uploadItems[index].state = .cancelled
+                result.failed.append(batch.inputs[index])
+            }
+            result.firstError = result.firstError ?? "上传已取消"
         }
         if !unpersistedHistory.isEmpty { result.historyError = historyWarning }
         return result
     }
 
-    private func recordUpload(_ record: UploadRecord) async {
-        unpersistedHistory.insert(record, at: 0)
+    private func finishLinkCheck(_ outcome: UploadOutcome, index: Int) {
+        uploadItems[index].state = outcome.linkWarning.map(UploadItemProgress.State.linkWarning) ?? .completed
+    }
+
+    private func recordUploads(_ records: [UploadRecord]) async {
+        guard !records.isEmpty else { return }
+        unpersistedHistory.insert(contentsOf: records, at: 0)
         do {
             history = try await historyStore.add(unpersistedHistory)
             unpersistedHistory.removeAll()
             historyWarning = nil
         } catch {
-            history = Array(([record] + history).prefix(HistoryStore.defaultLimit))
+            history = Array((records + history).prefix(HistoryStore.defaultLimit))
             historyWarning = error.localizedDescription
         }
     }

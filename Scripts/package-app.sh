@@ -4,23 +4,41 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-swift build -c release --product PicWing
+VERSION="0.3.0"
+BUILD_NUMBER="3"
+UNIVERSAL_DMG=false
+BUILD_ARGS=(-c release)
 
-APP_DIR="$ROOT_DIR/dist/PicWing.app"
+if [[ "$#" -eq 1 && "$1" == "--universal-dmg" ]]; then
+    UNIVERSAL_DMG=true
+    BUILD_ARGS+=(--arch arm64 --arch x86_64)
+elif [[ "$#" -ne 0 ]]; then
+    printf '用法：%s [--universal-dmg]\n' "$0" >&2
+    exit 2
+fi
+
+swift build "${BUILD_ARGS[@]}" --product PicWing
+BIN_DIR="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)"
+
+DIST_DIR="$ROOT_DIR/dist"
+mkdir -p "$DIST_DIR"
+STAGE_DIR="$(mktemp -d "$DIST_DIR/.picwing-package.XXXXXX")"
+trap 'rm -r "$STAGE_DIR"' EXIT
+APP_DIR="$STAGE_DIR/PicWing.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
-cp "$ROOT_DIR/.build/release/PicWing" "$MACOS_DIR/PicWing"
+cp "$BIN_DIR/PicWing" "$MACOS_DIR/PicWing"
 chmod +x "$MACOS_DIR/PicWing"
+cp "$ROOT_DIR/LICENSE" "$RESOURCES_DIR/LICENSE"
 
-ICONSET_DIR="$(mktemp -d)/PicWing.iconset"
+ICONSET_DIR="$STAGE_DIR/PicWing.iconset"
 swift "$ROOT_DIR/Scripts/generate-icon.swift" "$ICONSET_DIR"
 iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
-rm -rf "$(dirname "$ICONSET_DIR")"
 
-cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
+cat > "$CONTENTS_DIR/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -42,9 +60,9 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.0</string>
+    <string>$VERSION</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>$BUILD_NUMBER</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -56,6 +74,32 @@ cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
 PLIST
 
 codesign --force --sign - --timestamp=none "$APP_DIR"
-codesign --verify --deep --strict "$APP_DIR"
+codesign --verify --deep --strict --all-architectures "$APP_DIR"
 
-printf '已生成 %s\n' "$APP_DIR"
+if "$UNIVERSAL_DMG"; then
+    xcrun lipo -archs "$MACOS_DIR/PicWing" | tr ' ' '\n' | sort | diff - <(printf 'arm64\nx86_64\n')
+    DMG_NAME="PicWing-v$VERSION-macOS-universal.dmg"
+    DMG_ROOT="$STAGE_DIR/disk-image"
+    mkdir "$DMG_ROOT"
+    ditto "$APP_DIR" "$DMG_ROOT/PicWing.app"
+    ln -s /Applications "$DMG_ROOT/Applications"
+    hdiutil create -quiet -srcfolder "$DMG_ROOT" -volname "PicWing" -fs HFS+ -format UDZO "$STAGE_DIR/$DMG_NAME"
+    hdiutil verify -quiet "$STAGE_DIR/$DMG_NAME"
+fi
+
+DEST_APP="$DIST_DIR/PicWing.app"
+BACKUP_APP="$STAGE_DIR/previous.app"
+if [[ -e "$DEST_APP" ]]; then
+    mv "$DEST_APP" "$BACKUP_APP"
+fi
+if ! mv "$APP_DIR" "$DEST_APP"; then
+    if [[ -e "$BACKUP_APP" ]]; then
+        mv "$BACKUP_APP" "$DEST_APP"
+    fi
+    exit 1
+fi
+printf '已生成 %s\n' "$DEST_APP"
+if "$UNIVERSAL_DMG"; then
+    mv "$STAGE_DIR/$DMG_NAME" "$DIST_DIR/$DMG_NAME"
+    printf '已生成 %s\n' "$DIST_DIR/$DMG_NAME"
+fi

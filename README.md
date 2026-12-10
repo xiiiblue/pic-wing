@@ -2,24 +2,15 @@
 
 PicWing是一款原生的macOS菜单栏图床工具。把截图或本地图片上传到S3兼容的对象存储或GitHub仓库后，即可复制Markdown、HTML或纯链接。支持PicGo协议的编辑器也可以通过本地接口上传。
 
+[下载Mac通用DMG](https://github.com/xiiiblue/pic-wing/releases/latest) · 支持Apple Silicon和Intel，要求macOS 14或更新版本。
+
 <img src="docs/images/upload-panel.jpg" alt="PicWing菜单栏上传面板，展示选图、剪贴板、复制格式和最近上传记录" width="420">
 
 ## 快速开始
 
-PicWing的部署目标是macOS 14及以上。构建需要Xcode提供的macOS开发工具，Swift包要求5.9或更新的工具链。GitHub Actions在macOS 15的Apple Silicon和Intel环境中运行测试和打包检查。
-
-```bash
-git clone https://github.com/xiiiblue/pic-wing.git
-cd pic-wing
-./Scripts/package-app.sh
-open dist/PicWing.app
-```
-
-脚本生成一个经ad-hoc签名、可在本机使用的应用。首版发布提供源码，下载后可按上述方式构建。
-
-1. 点击菜单栏的PicWing图标，选择「配置图床」，再选择S3服务商或GitHub仓库。
-2. 填写存储地址、容器和凭据。如果存储地址无法直接匿名读取图片，另填公开图片地址或CDN前缀。
-3. 点「测试连接」，看见图床响应后保存。回到上传面板，拖入或选择一张测试图片，确认返回的链接能打开，再把复制的Markdown粘贴到文档里。
+1. 从发布页下载DMG，打开后把PicWing拖到「应用程序」。发行包使用临时签名，首次启动可能出现macOS安全提示。[Apple关于打开下载应用的说明](https://support.apple.com/zh-cn/102445)
+2. 打开PicWing，在菜单栏点「配置图床」，选择服务商。填好存储桶或仓库和访问密钥。如需通过CDN读图，在高级设置里填写公开访问地址。
+3. 点「上传测试图」，确认写入和公开链接检查均通过，然后复制Markdown、保存配置。
 
 ## 功能
 
@@ -48,6 +39,8 @@ Scripts/
 
 ## 编译、测试与运行
 
+构建需要Xcode提供的macOS开发工具，Swift包要求5.9或更新的工具链。GitHub Actions在macOS 15的Apple Silicon和Intel环境中运行测试和打包检查。
+
 ```bash
 swift test
 swift build
@@ -60,6 +53,8 @@ swift run PicWing
 ./Scripts/package-app.sh
 open dist/PicWing.app
 ```
+
+构建同时支持Apple Silicon和Intel的DMG时，运行 `./Scripts/package-app.sh --universal-dmg`。产物位于 `dist/`。
 
 ## 图床配置
 
@@ -111,6 +106,8 @@ open dist/PicWing.app
 如果生成的路径没有包含完整的`{uuid}`，PicWing会在文件名末尾加上唯一后缀。对AWS S3和Cloudflare R2的标准端点，上传还会使用条件写入来防止同名对象被覆盖。
 
 每批最多处理100张图片，单张文件最大50 MB，并限制在8000万像素以内。照片缩放时会应用拍摄方向。动图和多帧图片保留原始文件。菜单栏上传可以取消，也可以只重试未完成项。上传期间剪贴板有变化时，可以从历史里复制成功的链接。
+
+菜单栏面板的「本批明细」显示每张图片的状态。图床写入按输入顺序进行，最多同时检查3张图片的公开链接。已写入但公开链接未通过检查的图片可从上传历史重新检查。
 
 ## PicGo 兼容 HTTP 接口
 
@@ -164,6 +161,8 @@ curl -X POST 'http://127.0.0.1:36677/heartbeat'
 ## 接入编辑器
 
 以下是PicGo协议的接入方式。PicWing已验证本地HTTP接口，Typora和Obsidian各版本的端到端集成仍需验证。
+
+「本地服务」的「检查本地连通」只检查心跳。「验证图片上传」会通过本地接口向当前图床写入一张测试图，并检查公开链接。测试图会写入图床，安装编辑器插件后还可在编辑器里验证实际接入。
 
 ### Typora
 

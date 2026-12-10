@@ -5,7 +5,7 @@ struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
 
     private var appVersion: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.2.0"
+        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
         return "v\(short)"
     }
 
@@ -82,20 +82,16 @@ struct SettingsView: View {
                         color: appState.serverStatus.isRunning ? .green : .secondary.opacity(0.7),
                         isActive: appState.serverStatus.isRunning
                     )
-                    Text(appState.serverStatus.isRunning ? "本地服务运行中" : appState.serverStatus.shortLabel)
+                    Text(appState.serverStatus.editorIntegrationLabel)
                         .font(.system(size: 11, weight: .medium))
                         .lineLimit(1)
                     Spacer(minLength: 2)
-                    if appState.serverStatus.isRunning {
-                        Text(appState.serverStatus.shortLabel)
-                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                    }
                 }
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .accessibilityLabel("本地服务")
-            .accessibilityValue(appState.serverStatusMessage)
+            .accessibilityLabel("编辑器接入")
+            .accessibilityValue(appState.serverStatus.editorIntegrationLabel)
 
             Button {
                 appState.selectedSettingsSection = .providers

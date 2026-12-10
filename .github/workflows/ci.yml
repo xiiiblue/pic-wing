@@ -30,5 +30,9 @@ jobs:
         run: swift test
       - name: Build and verify the app bundle
         run: |
-          ./Scripts/package-app.sh
+          if [[ "$RUNNER_ARCH" == "ARM64" ]]; then
+            ./Scripts/package-app.sh --universal-dmg
+          else
+            ./Scripts/package-app.sh
+          fi
           plutil -lint dist/PicWing.app/Contents/Info.plist

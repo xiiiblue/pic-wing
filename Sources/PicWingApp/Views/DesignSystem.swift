@@ -55,6 +55,32 @@ struct SettingsPageTitle: View {
     }
 }
 
+struct ExpandableRowStyle: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                configuration.isExpanded.toggle()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .accessibilityHidden(true)
+                    configuration.label
+                    Spacer(minLength: 0)
+                }
+                .frame(minHeight: 26)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(configuration.isExpanded ? "已展开" : "已折叠")
+
+            if configuration.isExpanded {
+                configuration.content
+            }
+        }
+    }
+}
+
 enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
     case providers
     case upload
@@ -189,6 +215,19 @@ enum S3ProviderPreset: String, CaseIterable, Identifiable {
 
     var defaultPathStyle: Bool {
         self == .minio
+    }
+
+    func endpoint(forRegion value: String) -> String? {
+        let region = value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard region.range(of: "^[a-z0-9]+(-[a-z0-9]+)*$", options: .regularExpression) != nil else { return nil }
+        switch self {
+        case .awsS3:
+            let domain = region.hasPrefix("cn-") ? "amazonaws.com.cn" : "amazonaws.com"
+            return "https://s3.\(region).\(domain)"
+        case .aliyunOSS: return "https://s3.oss-\(region).aliyuncs.com"
+        case .tencentCOS: return "https://cos.\(region).myqcloud.com"
+        case .cloudflareR2, .minio, .custom: return nil
+        }
     }
 
     var hint: String {

@@ -12,6 +12,7 @@ struct PopoverView: View {
 
     @State private var isDropTargeted = false
     @State private var isGridView = true
+    @State private var showsUploadItems = false
 
     private var activeProvider: ProviderConfiguration? { appState.configuration.activeProvider }
 
@@ -22,6 +23,7 @@ struct PopoverView: View {
                 uploadCard
                 quickSettings
                 uploadFeedback
+                batchDetails
                 recentUploads
                 footer
             }
@@ -96,7 +98,7 @@ struct PopoverView: View {
     }
 
     private var uploadHint: String {
-        if appState.isUploading { return "图片会按顺序处理，完成后可在历史中查看。" }
+        if appState.isUploading { return "可在本批明细中查看每张图片的状态。" }
         if activeProvider == nil { return "添加图床后，即可上传图片并复制链接。" }
         if appState.clipboardHasImage { return "剪贴板图片已就绪" }
         return "拖入图片，或从本机选择文件。"
@@ -161,11 +163,19 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 10) {
                 if let progress = appState.uploadProgress {
-                    Text(progress.currentFilename)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(progress.currentFilename)
-                    Text("\(progress.completed + 1)/\(progress.total)")
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let item = progress.currentItem {
+                            Text(item.state.title)
+                            Text(item.filename)
+                                .foregroundStyle(.white.opacity(0.85))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .help(item.filename)
+                        } else {
+                            Text("正在保存上传记录…")
+                        }
+                    }
+                    Text("\(progress.completed)/\(progress.total)")
                         .monospacedDigit()
                         .fixedSize()
                 } else {
@@ -260,8 +270,42 @@ struct PopoverView: View {
         } else if let summary = appState.uploadSummary, !appState.isUploading {
             feedbackRow(message: summary, icon: "exclamationmark.circle", color: .orange, canDismiss: false)
         } else if appState.canRetryUpload {
-            Button("重试未完成项") { appState.retryFailedUploads() }
+            Button("重试 \(appState.retryUploadCount) 张") { appState.retryFailedUploads() }
                 .controlSize(.small)
+        }
+    }
+
+    @ViewBuilder
+    private var batchDetails: some View {
+        if !appState.uploadItems.isEmpty {
+            DisclosureGroup("本批明细 · \(appState.uploadItems.count) 张", isExpanded: $showsUploadItems) {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 7) {
+                        ForEach(appState.uploadItems) { item in
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Text(item.filename).lineLimit(1).truncationMode(.middle).help(item.filename)
+                                    Spacer(minLength: 8)
+                                    Text(item.state.title).foregroundStyle(.secondary).fixedSize()
+                                }
+                                if let detail = item.state.detail {
+                                    Text(detail)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+                                        .help(detail)
+                                }
+                            }
+                            .accessibilityElement(children: .combine)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+                .frame(height: min(CGFloat(appState.uploadItems.count) * 42, 96))
+            }
+            .disclosureGroupStyle(ExpandableRowStyle())
+            .font(.system(size: 12))
+            .padding(9)
+            .background(PicWingTheme.surfaceFill, in: RoundedRectangle(cornerRadius: 9))
         }
     }
 
@@ -276,7 +320,7 @@ struct PopoverView: View {
                 .help(message)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if appState.canRetryUpload {
-                Button("重试未完成项") { appState.retryFailedUploads() }
+                Button("重试 \(appState.retryUploadCount) 张") { appState.retryFailedUploads() }
                     .controlSize(.small)
             }
             if canDismiss {
@@ -374,13 +418,13 @@ struct PopoverView: View {
             } label: {
                 HStack(spacing: 5) {
                     StatusDot(color: serverColor, isActive: appState.serverStatus.isRunning)
-                    Text(appState.serverStatus.isRunning ? "本地服务 \(appState.serverStatus.shortLabel)" : appState.serverStatus.shortLabel)
+                    Text(appState.serverStatus.editorIntegrationLabel)
                         .lineLimit(1)
                 }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("本地服务")
-            .accessibilityValue(appState.serverStatusMessage)
+            .accessibilityLabel("编辑器接入")
+            .accessibilityValue(appState.serverStatus.editorIntegrationLabel)
 
             Spacer()
 

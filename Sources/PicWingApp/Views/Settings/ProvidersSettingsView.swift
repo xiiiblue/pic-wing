@@ -385,23 +385,51 @@ private struct ProviderRowCard: View {
 }
 
 private struct ProviderEditorSheet: View {
+    private enum Field: Hashable {
+        case name, endpoint, region, bucket, accessKey, secret, domain, repository, branch
+    }
+
+    private struct ValidationIssue: Equatable {
+        let field: Field
+        let message: String
+
+        init(_ field: Field, _ message: String) {
+            self.field = field
+            self.message = message
+        }
+    }
+
+    private enum TestAction {
+        case connection, upload
+    }
+
     @EnvironmentObject private var appState: AppState
     @Environment(\.dismiss) private var dismiss
+    @FocusState private var focusedField: Field?
 
     @State private var provider: ProviderConfiguration
     @State private var selectedPreset: S3ProviderPreset?
     @State private var secret = ""
     @State private var revealSecret = false
-    @State private var isTesting = false
+    @State private var showsAdvanced = false
+    @State private var generatesEndpoint: Bool
+    @State private var validationIssue: ValidationIssue?
+    @State private var activeTest: TestAction?
+    @State private var testTask: Task<Void, Never>?
     @State private var testSucceeded: Bool?
     @State private var testMessage: String?
+    @State private var testUpload: UploadOutcome?
+    @State private var testUploadStageLabel: String?
     @State private var saveError: String?
 
     private let isNew: Bool
 
     init(provider: ProviderConfiguration, initialPreset: S3ProviderPreset?, isNew: Bool) {
+        let preset = initialPreset ?? (provider.kind == .s3 ? S3ProviderPreset.infer(from: provider) : nil)
         _provider = State(initialValue: provider)
-        _selectedPreset = State(initialValue: initialPreset)
+        _selectedPreset = State(initialValue: preset)
+        let generated = provider.s3.flatMap { preset?.endpoint(forRegion: $0.region) }
+        _generatesEndpoint = State(initialValue: generated != nil && generated == provider.s3?.endpoint)
         self.isNew = isNew
     }
 
@@ -416,11 +444,20 @@ private struct ProviderEditorSheet: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(isNew ? "新增图床" : "编辑图床")
                         .font(.title3.bold())
-                    Text(provider.kind.displayName)
+                    Text(selectedPreset?.title ?? provider.kind.displayName)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                if provider.kind == .s3 && isNew {
+                    Menu("切换服务商") {
+                        ForEach(S3ProviderPreset.allCases) { preset in
+                            Button(preset.title) { applyPreset(preset) }
+                        }
+                    }
+                    .fixedSize()
+                    .disabled(activeTest != nil)
+                }
             }
             .padding(.horizontal, 20)
             .padding(.top, 18)
@@ -428,76 +465,10 @@ private struct ProviderEditorSheet: View {
 
             Divider()
 
-            Form {
-                if provider.kind == .s3 && isNew {
-                    Section("服务商预设") {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                ForEach(S3ProviderPreset.allCases) { preset in
-                                    Button(preset.title) {
-                                        applyPreset(preset)
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .tint(selectedPreset == preset ? .accentColor : .secondary)
-                                    .controlSize(.small)
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                        if let hint = selectedPreset?.hint {
-                            Text(hint)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
+            configurationForm
+                .disabled(activeTest != nil)
 
-                Section("基础信息") {
-                    TextField("显示名称", text: $provider.name)
-                }
-
-                if provider.kind == .s3 {
-                    s3Section
-                } else {
-                    githubSection
-                }
-
-                Section("访问密钥（存储于 macOS 钥匙串）") {
-                    HStack {
-                        if revealSecret {
-                            TextField(secretFieldTitle, text: $secret)
-                        } else {
-                            SecureField(secretFieldTitle, text: $secret)
-                                .textContentType(.password)
-                        }
-                        Button {
-                            revealSecret.toggle()
-                        } label: {
-                            Image(systemName: revealSecret ? "eye.slash" : "eye")
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help(revealSecret ? "隐藏密钥" : "显示密钥")
-                        .accessibilityLabel(revealSecret ? "隐藏密钥" : "显示密钥")
-                    }
-                    if !isNew {
-                        Label("留空将继续使用钥匙串中已保存的密钥。", systemImage: "lock.shield")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-            }
-            .formStyle(.grouped)
-
-            if let testMessage {
-                Label(testMessage, systemImage: testSucceeded == true ? "checkmark.circle.fill" : "xmark.circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(testSucceeded == true ? .green : .red)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 8)
-            }
+            testFeedback
 
             if let saveError {
                 HStack(spacing: 6) {
@@ -515,17 +486,15 @@ private struct ProviderEditorSheet: View {
             Divider()
 
             HStack {
+                Button("测试连接") { runTest(.connection) }
+                    .disabled(activeTest != nil)
                 Button {
-                    testConnection()
+                    runTest(.upload)
                 } label: {
-                    if isTesting {
-                        ProgressView().controlSize(.small)
-                        Text("测试中…")
-                    } else {
-                        Label("测试连接", systemImage: "bolt.horizontal.circle")
-                    }
+                    Label("上传测试图", systemImage: "icloud.and.arrow.up")
                 }
-                .disabled(isTesting)
+                .disabled(activeTest != nil)
+                .help("向当前图床写入一张测试图片，并检查公开链接。")
                 Spacer()
                 Button("取消") {
                     dismiss()
@@ -535,6 +504,7 @@ private struct ProviderEditorSheet: View {
                     save()
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(activeTest != nil)
                 .keyboardShortcut(.defaultAction)
             }
             .padding(.horizontal, 20)
@@ -543,50 +513,199 @@ private struct ProviderEditorSheet: View {
         .frame(width: 620, height: 610)
         .onChange(of: provider) { _, _ in clearTestResult() }
         .onChange(of: secret) { _, _ in clearTestResult() }
+        .onDisappear { testTask?.cancel() }
     }
 
-    private var s3Section: some View {
-        Section("S3 兼容对象存储") {
-            TextField(
-                "Endpoint",
-                text: s3.endpoint,
-                prompt: Text(selectedPreset?.endpointPlaceholder ?? "https://s3.us-east-1.amazonaws.com")
-            )
-            if selectedPreset == .cloudflareR2 {
-                Text("Endpoint 可在 Cloudflare 控制台的 R2 概览中复制。Markdown 显示图片需要另填公开访问地址。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+    private var configurationForm: some View {
+        ScrollViewReader { scrollView in
+            Form {
+                Section {
+                    if provider.kind == .s3 {
+                        if !hasRegionalEndpoint { endpointField }
+                        formField(.region) {
+                            TextField("地域（Region）", text: regionBinding, prompt: Text(selectedPreset?.defaultRegion ?? "us-east-1"))
+                                .focused($focusedField, equals: .region)
+                        }
+                        formField(.bucket) {
+                            TextField("存储桶（Bucket）", text: s3.bucket, prompt: Text("my-images"))
+                                .focused($focusedField, equals: .bucket)
+                        }
+                        formField(.accessKey) {
+                            TextField("Access Key ID", text: s3.accessKeyID)
+                                .focused($focusedField, equals: .accessKey)
+                        }
+                    } else {
+                        formField(.repository) {
+                            TextField("仓库", text: github.repo, prompt: Text("owner/repo"))
+                                .focused($focusedField, equals: .repository)
+                        }
+                        formField(.branch) {
+                            TextField("分支", text: github.branch, prompt: Text("main"))
+                                .focused($focusedField, equals: .branch)
+                        }
+                    }
+                    secretField
+                } header: {
+                    Text("必填信息")
+                } footer: {
+                    Text(isNew ? "密钥保存在macOS钥匙串。" : "密钥保存在macOS钥匙串。留空可继续使用原密钥。")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                Section {
+                    DisclosureGroup("高级设置", isExpanded: $showsAdvanced) {
+                        advancedFields
+                    }
+                    .disclosureGroupStyle(ExpandableRowStyle())
+                } footer: {
+                    Text("测试图会写入图床，可在服务商控制台删除。")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
-            TextField("Region", text: s3.region, prompt: Text("auto 或 us-east-1"))
-            TextField("Bucket", text: s3.bucket, prompt: Text("my-images"))
-            TextField("Access Key ID", text: s3.accessKeyID)
-            Toggle("使用 Path-Style（MinIO 或部分兼容服务）", isOn: s3.pathStyle)
-            TextField(
-                "图片公开访问地址 / CDN 前缀",
-                text: optionalStringBinding(s3.customDomain),
-                prompt: Text("https://cdn.example.com")
-            )
+            .formStyle(.grouped)
+            .onChange(of: validationIssue) { _, issue in
+                guard let issue else { return }
+                scrollView.scrollTo(issue.field, anchor: nil)
+                focusedField = issue.field
+            }
         }
     }
 
-    private var githubSection: some View {
-        Section("GitHub 仓库") {
-            TextField("仓库", text: github.repo, prompt: Text("owner/repo"))
-            TextField("分支", text: github.branch, prompt: Text("main"))
-            TextField("路径前缀（可选）", text: github.pathPrefix, prompt: Text("images"))
+    @ViewBuilder
+    private var advancedFields: some View {
+        formField(.name) {
+            TextField("显示名称", text: $provider.name).focused($focusedField, equals: .name)
+        }
+        if provider.kind == .s3 {
+            if hasRegionalEndpoint { endpointField }
+            Toggle("使用 Path-Style", isOn: s3.pathStyle)
+            if let hint = selectedPreset?.hint {
+                Text(hint).font(.caption).foregroundStyle(.secondary)
+            }
+        } else {
+            TextField("仓库路径前缀（可选）", text: github.pathPrefix, prompt: Text("images"))
+        }
+        formField(.domain) {
             TextField(
-                "自定义域名 / jsDelivr 前缀（可选）",
-                text: optionalStringBinding(github.customDomain),
-                prompt: Text("https://cdn.jsdelivr.net/gh/owner/repo@main")
+                "公开访问地址 / CDN（可选）",
+                text: optionalStringBinding(provider.kind == .s3 ? s3.customDomain : github.customDomain),
+                prompt: Text("https://cdn.example.com")
             )
-            Text("Markdown 需要可匿名读取的地址。私有仓库需自行提供公开图片地址。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            .focused($focusedField, equals: .domain)
+        }
+        Text("读者通过此地址打开图片。私有存储需要可匿名读取的地址。")
+            .font(.caption)
+            .foregroundStyle(.secondary)
+    }
+
+    private var endpointField: some View {
+        formField(.endpoint) {
+            TextField("Endpoint", text: endpointBinding, prompt: Text(selectedPreset?.endpointPlaceholder ?? "https://s3.example.com"))
+                .focused($focusedField, equals: .endpoint)
+        }
+    }
+
+    private var secretField: some View {
+        formField(.secret) {
+            HStack {
+                Group {
+                    if revealSecret {
+                        TextField(secretFieldTitle, text: $secret)
+                    } else {
+                        SecureField(secretFieldTitle, text: $secret).textContentType(.password)
+                    }
+                }
+                .focused($focusedField, equals: .secret)
+                Button {
+                    revealSecret.toggle()
+                } label: {
+                    Image(systemName: revealSecret ? "eye.slash" : "eye")
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(revealSecret ? "隐藏密钥" : "显示密钥")
+            }
+        }
+    }
+
+    private func formField<Content: View>(_ field: Field, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            content()
+            if let issue = validationIssue, issue.field == field {
+                Label(issue.message, systemImage: "exclamationmark.circle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+            }
+        }
+        .id(field)
+    }
+
+    private var hasRegionalEndpoint: Bool {
+        guard let selectedPreset else { return false }
+        return selectedPreset.endpoint(forRegion: selectedPreset.defaultRegion) != nil
+    }
+
+    private var regionBinding: Binding<String> {
+        Binding(get: { s3.wrappedValue.region }, set: { value in
+            var settings = s3.wrappedValue
+            settings.region = value
+            if generatesEndpoint, let endpoint = selectedPreset?.endpoint(forRegion: value) {
+                settings.endpoint = endpoint
+            }
+            s3.wrappedValue = settings
+        })
+    }
+
+    private var endpointBinding: Binding<String> {
+        Binding(get: { s3.wrappedValue.endpoint }, set: { value in
+            s3.endpoint.wrappedValue = value
+            generatesEndpoint = value == selectedPreset?.endpoint(forRegion: s3.wrappedValue.region)
+        })
+    }
+
+    @ViewBuilder
+    private var testFeedback: some View {
+        if activeTest != nil || testMessage != nil || testUpload != nil {
+            VStack(alignment: .leading, spacing: 6) {
+                if let testMessage {
+                    Label(testMessage, systemImage: testSucceeded == true ? "checkmark.circle.fill" : "xmark.circle.fill")
+                        .foregroundStyle(testSucceeded == true ? .green : .red)
+                }
+                if let outcome = testUpload {
+                    Label("测试图已写入图床", systemImage: "checkmark.circle.fill")
+                    if let warning = outcome.linkWarning {
+                        Label(warning, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    } else {
+                        HStack {
+                            Label("公开链接可访问", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                            Spacer()
+                            Button("复制Markdown") { appState.copyText(outcome.formattedOutput, label: "Markdown") }
+                        }
+                    }
+                }
+                if let activeTest {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text(testUploadStageLabel ?? (activeTest == .connection ? "正在测试连接…" : "正在准备测试图…"))
+                    }
+                }
+            }
+            .font(.callout)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 8)
         }
     }
 
     private var secretFieldTitle: String {
         provider.kind == .s3 ? "Secret Access Key" : "GitHub Personal Access Token"
+    }
+
+    private var suppliedSecret: String {
+        secret.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : secret
     }
 
     private var s3: Binding<S3ProviderConfig> {
@@ -613,6 +732,7 @@ private struct ProviderEditorSheet: View {
         current.region = preset.defaultRegion
         current.pathStyle = preset.defaultPathStyle
         provider.s3 = current
+        generatesEndpoint = preset.endpoint(forRegion: current.region) != nil
     }
 
     private func optionalStringBinding(_ binding: Binding<String?>) -> Binding<String> {
@@ -625,44 +745,53 @@ private struct ProviderEditorSheet: View {
         )
     }
 
-    private func testConnection() {
-        clearTestResult()
-        if let error = validate() {
-            testSucceeded = false
-            testMessage = error
-            return
-        }
-        isTesting = true
+    private func runTest(_ action: TestAction) {
+        guard activeTest == nil else { return }
+        clearTestResult(clearValidation: false)
+        guard validateForm() else { return }
+        activeTest = action
         let snapshot = normalizedProvider()
-        let secretSnapshot = secret
-        Task {
-            defer { isTesting = false }
+        let secretSnapshot = suppliedSecret
+        testTask = Task {
+            defer {
+                activeTest = nil
+                testTask = nil
+                testUploadStageLabel = nil
+            }
             do {
-                let success = try await appState.testProvider(snapshot, secret: secretSnapshot)
-                guard normalizedProvider() == snapshot, secret == secretSnapshot else { return }
-                testSucceeded = success
-                testMessage = success ? "图床已响应。写入权限和公开链接会在上传时检查。" : "连接失败"
+                switch action {
+                case .connection:
+                    let success = try await appState.testProvider(snapshot, secret: secretSnapshot)
+                    guard !Task.isCancelled else { return }
+                    testSucceeded = success
+                    testMessage = success ? "图床已响应。可继续上传测试图验证写入和公开链接。" : "连接失败"
+                case .upload:
+                    let result = try await appState.uploadProviderTestImage(snapshot, secret: secretSnapshot) { @MainActor stage in
+                        testUploadStageLabel = stage == .uploading ? "正在写入测试图…" : "正在检查公开链接…"
+                    }
+                    if !Task.isCancelled { testUpload = result }
+                }
             } catch {
-                guard normalizedProvider() == snapshot, secret == secretSnapshot else { return }
+                guard !Task.isCancelled else { return }
                 testSucceeded = false
-                testMessage = error.localizedDescription
+                let title = action == .upload ? "写入测试图失败" : "连接失败"
+                testMessage = "\(title)：\(error.localizedDescription)"
             }
         }
     }
 
-    private func clearTestResult() {
+    private func clearTestResult(clearValidation: Bool = true) {
         testSucceeded = nil
         testMessage = nil
+        testUpload = nil
+        if clearValidation { validationIssue = nil }
         saveError = nil
     }
 
     private func save() {
-        if let validationError = validate() {
-            saveError = validationError
-            return
-        }
+        guard activeTest == nil, validateForm() else { return }
         do {
-            try appState.saveProvider(normalizedProvider(), secret: secret)
+            try appState.saveProvider(normalizedProvider(), secret: suppliedSecret)
             dismiss()
         } catch {
             saveError = error.localizedDescription
@@ -675,6 +804,10 @@ private struct ProviderEditorSheet: View {
         if var s3 = normalized.s3 {
             s3.endpoint = s3.endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
             s3.region = s3.region.trimmingCharacters(in: .whitespacesAndNewlines)
+            if generatesEndpoint, let endpoint = selectedPreset?.endpoint(forRegion: s3.region) {
+                s3.region = s3.region.lowercased()
+                s3.endpoint = endpoint
+            }
             s3.bucket = s3.bucket.trimmingCharacters(in: .whitespacesAndNewlines)
             s3.accessKeyID = s3.accessKeyID.trimmingCharacters(in: .whitespacesAndNewlines)
             s3.customDomain = s3.customDomain?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -690,28 +823,52 @@ private struct ProviderEditorSheet: View {
         return normalized
     }
 
-    private func validate() -> String? {
+    private func validateForm() -> Bool {
+        guard let issue = validate() else {
+            validationIssue = nil
+            return true
+        }
+        switch issue.field {
+        case .name, .domain: showsAdvanced = true
+        case .endpoint where hasRegionalEndpoint: showsAdvanced = true
+        default: break
+        }
+        if validationIssue == issue { focusedField = issue.field }
+        validationIssue = issue
+        return false
+    }
+
+    private func validate() -> ValidationIssue? {
         let normalized = normalizedProvider()
         if normalized.name.isEmpty {
-            return "显示名称不能为空"
+            return ValidationIssue(.name, "请输入显示名称。")
         }
         switch normalized.kind {
         case .s3:
-            guard let config = normalized.s3 else { return "S3 配置不完整" }
-            if !isValidHTTPURL(config.endpoint) { return "Endpoint 必须是有效的 http/https URL" }
-            if config.region.isEmpty { return "Region 不能为空" }
-            if config.bucket.isEmpty { return "Bucket 不能为空" }
-            if config.accessKeyID.isEmpty { return "Access Key ID 不能为空" }
+            guard let config = normalized.s3 else { return ValidationIssue(.endpoint, "请填写S3配置。") }
+            if config.region.isEmpty || (generatesEndpoint && selectedPreset?.endpoint(forRegion: config.region) == nil) {
+                return ValidationIssue(.region, "请输入有效的地域代码，例如 cn-hangzhou。")
+            }
+            if !isValidHTTPURL(config.endpoint) { return ValidationIssue(.endpoint, "请输入有效的HTTP或HTTPS地址。") }
+            if config.bucket.isEmpty { return ValidationIssue(.bucket, "请输入存储桶名称。") }
+            if config.accessKeyID.isEmpty { return ValidationIssue(.accessKey, "请输入Access Key ID。") }
             if let customDomain = config.customDomain, !customDomain.isEmpty, !isValidHTTPURL(customDomain, allowMissingScheme: true) {
-                return "自定义域名必须是有效域名或 URL"
+                return ValidationIssue(.domain, "请输入有效的域名或URL。")
             }
         case .github:
-            guard let config = normalized.github else { return "GitHub 配置不完整" }
-            if config.repo.split(separator: "/").count != 2 { return "仓库必须使用 owner/repo 格式" }
-            if config.branch.isEmpty { return "分支不能为空" }
-            if let customDomain = config.customDomain, !customDomain.isEmpty, !isValidHTTPURL(customDomain, allowMissingScheme: true) {
-                return "自定义域名必须是有效域名或 URL"
+            guard let config = normalized.github else { return ValidationIssue(.repository, "请填写GitHub仓库配置。") }
+            let repositoryParts = config.repo.split(separator: "/", omittingEmptySubsequences: false)
+            if repositoryParts.count != 2 || repositoryParts.contains(where: \.isEmpty) {
+                return ValidationIssue(.repository, "请输入owner/repo格式的仓库名称。")
             }
+            if config.branch.isEmpty { return ValidationIssue(.branch, "请输入分支名称。") }
+            if let customDomain = config.customDomain, !customDomain.isEmpty, !isValidHTTPURL(customDomain, allowMissingScheme: true) {
+                return ValidationIssue(.domain, "请输入有效的域名或URL。")
+            }
+        }
+        if suppliedSecret.isEmpty,
+           isNew || !appState.hasStoredSecret(for: normalized) {
+            return ValidationIssue(.secret, "请输入\(secretFieldTitle)。")
         }
         return nil
     }
@@ -721,7 +878,7 @@ private struct ProviderEditorSheet: View {
         guard let url = URL(string: candidate),
               let scheme = url.scheme?.lowercased(),
               ["http", "https"].contains(scheme),
-              url.host != nil else {
+              url.host != nil, url.user == nil, url.password == nil else {
             return false
         }
         return true
