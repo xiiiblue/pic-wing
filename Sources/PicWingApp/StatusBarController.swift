@@ -99,6 +99,10 @@ final class StatusBarController: NSObject {
         uploadFileItem.target = self
         menu.addItem(uploadFileItem)
 
+        let markdownItem = NSMenuItem(title: "转换Markdown文件…", action: #selector(menuConvertMarkdown), keyEquivalent: "")
+        markdownItem.target = self
+        menu.addItem(markdownItem)
+
         menu.addItem(.separator())
 
         let settingsItem = NSMenuItem(title: "设置…", action: #selector(menuOpenSettings), keyEquivalent: ",")
@@ -122,6 +126,10 @@ final class StatusBarController: NSObject {
 
     @objc private func menuUploadFiles() {
         appState.chooseAndUploadFiles()
+    }
+
+    @objc private func menuConvertMarkdown() {
+        appState.chooseAndConvertMarkdown()
     }
 
     @objc private func menuOpenSettings() {

@@ -29,13 +29,13 @@ public enum OutputFormatter {
         }
     }
 
-    private static func escapeMarkdownAltText(_ value: String) -> String {
+    static func escapeMarkdownAltText(_ value: String) -> String {
         value.replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "[", with: "\\[")
             .replacingOccurrences(of: "]", with: "\\]")
     }
 
-    private static func escapeHTML(_ value: String) -> String {
+    static func escapeHTML(_ value: String) -> String {
         value.replacingOccurrences(of: "&", with: "&amp;")
             .replacingOccurrences(of: "\"", with: "&quot;")
             .replacingOccurrences(of: "<", with: "&lt;")

@@ -10,9 +10,13 @@ let package = Package(
         .library(name: "PicWingCore", targets: ["PicWingCore"]),
         .executable(name: "PicWing", targets: ["PicWingApp"])
     ],
+    dependencies: [
+        .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.7.1")
+    ],
     targets: [
         .target(
-            name: "PicWingCore"
+            name: "PicWingCore",
+            dependencies: [.product(name: "Markdown", package: "swift-markdown")]
         ),
         .executableTarget(
             name: "PicWingApp",

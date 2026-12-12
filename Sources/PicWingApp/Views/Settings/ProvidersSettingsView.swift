@@ -176,8 +176,7 @@ struct ProvidersSettingsView: View {
                 } label: {
                     Label("自定义 S3", systemImage: "plus")
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(ActionButtonStyle())
             }
 
             LazyVGrid(
@@ -340,17 +339,14 @@ private struct ProviderRowCard: View {
             HStack(spacing: 8) {
                 if !isActive {
                     Button("设为默认", action: onActivate)
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(ActionButtonStyle())
                 }
                 Button("编辑", action: onEdit)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
+                    .buttonStyle(ActionButtonStyle())
                 Button(role: .destructive, action: onDelete) {
                     Image(systemName: "trash")
                 }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+                .buttonStyle(ActionButtonStyle(emphasis: .quiet))
                 .help("删除图床")
                 .accessibilityLabel("删除图床")
             }
@@ -487,23 +483,26 @@ private struct ProviderEditorSheet: View {
 
             HStack {
                 Button("测试连接") { runTest(.connection) }
+                    .buttonStyle(ActionButtonStyle())
                     .disabled(activeTest != nil)
                 Button {
                     runTest(.upload)
                 } label: {
                     Label("上传测试图", systemImage: "icloud.and.arrow.up")
                 }
+                .buttonStyle(ActionButtonStyle())
                 .disabled(activeTest != nil)
                 .help("向当前图床写入一张测试图片，并检查公开链接。")
                 Spacer()
                 Button("取消") {
                     dismiss()
                 }
+                .buttonStyle(ActionButtonStyle(emphasis: .quiet))
                 .keyboardShortcut(.cancelAction)
                 Button("保存配置") {
                     save()
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(ActionButtonStyle(emphasis: .primary))
                 .disabled(activeTest != nil)
                 .keyboardShortcut(.defaultAction)
             }
@@ -683,6 +682,7 @@ private struct ProviderEditorSheet: View {
                             Label("公开链接可访问", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                             Spacer()
                             Button("复制Markdown") { appState.copyText(outcome.formattedOutput, label: "Markdown") }
+                                .buttonStyle(ActionButtonStyle())
                         }
                     }
                 }

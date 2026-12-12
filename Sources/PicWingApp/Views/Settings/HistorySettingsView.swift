@@ -36,7 +36,7 @@ struct HistorySettingsView: View {
                         } label: {
                             Label("清空历史", systemImage: "trash")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(ActionButtonStyle())
                     }
                 }
 
@@ -142,7 +142,7 @@ struct HistorySettingsView: View {
                     searchText = ""
                     selectedProviderName = nil
                 }
-                .controlSize(.small)
+                .buttonStyle(ActionButtonStyle())
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -186,7 +186,7 @@ private struct HistoryGalleryCard: View {
                     Button(isChecking ? "检查中…" : "重新检查链接") {
                         appState.recheckHistoryLink(record)
                     }
-                    .controlSize(.small)
+                    .buttonStyle(ActionButtonStyle())
                     .disabled(isChecking)
                 } else {
                     copyButtons

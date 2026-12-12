@@ -16,13 +16,23 @@ PicWing是一款原生的macOS菜单栏图床工具。把截图或本地图片�
 
 - 菜单栏常驻，无 Dock 图标；支持把图片文件直接拖到菜单栏图标上传。
 - 支持上传剪贴板图片、选择文件批量上传、全局快捷键 `⌘⇧U`。
+- 支持将一篇Markdown中的本地和网络图片转存到当前图床，并另存带新链接的副本。
 - S3 兼容对象存储：Cloudflare R2、AWS S3、MinIO，以及支持 S3 兼容 Endpoint 的阿里云 OSS / 腾讯云 COS。
 - GitHub 仓库图床，支持自定义 CDN 域名（例如 jsDelivr）。
-- AWS Signature Version 4 使用 `CryptoKit` 手写实现，没有引入 AWS SDK 或其他第三方依赖。
+- AWS Signature Version 4使用`CryptoKit`实现。Markdown解析使用Swift Markdown。
 - PicGo兼容服务默认关闭。开启后监听`127.0.0.1:36677`，上传请求默认需要令牌。
 - 图片可按最大宽度等比缩放，可转成JPEG或PNG。JPEG和系统支持编码的WebP可调压缩质量。
 - 命名模板、输出格式、最近上传历史、原生系统通知。
 - `Secret Access Key` 和 GitHub Token 只写入 macOS 钥匙串，不写入配置文件。
+
+## 转换Markdown文件
+
+从菜单栏面板的「Markdown图片转换」卡片点击「选择文档…」，选中本机的UTF-8 Markdown，再点「上传并转换」。PicWing使用当前图床处理图片，在原目录生成如`笔记-picwing.md`的副本。遇到重名时自动补序号。
+
+- 支持标准行内图片、引用式图片、HTML的`<img src>`和Obsidian图片嵌入。相对路径以Markdown所在目录为准。
+- 网络图片须通过公网HTTP或HTTPS访问。同一文档重复引用一个地址时，只上传一次。
+- 公开链接检查通过后才替换引用。失败或未完成的项保留原地址，可在「本批明细」查看原因。完成后可从上传面板在Finder中定位转换文件。
+- 每份Markdown最多8 MB，每批最多处理100个不同的图片地址，单张图片上限50 MB。
 
 ## 项目结构
 

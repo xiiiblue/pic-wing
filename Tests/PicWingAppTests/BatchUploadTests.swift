@@ -5,6 +5,37 @@ import XCTest
 
 final class BatchUploadTests: XCTestCase {
     @MainActor
+    func testMarkdownConversionUploadsLocalAndRemoteImagesOnceAndSavesPartialResult() async throws {
+        let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="))
+        let fixture = try makeFixture(loadRemoteImage: { url in
+            guard url.absoluteString == "https://source.example.org/remote.png" else { throw URLError(.badURL) }
+            return png
+        })
+        defer { cleanUp(fixture) }
+        _ = try writePNG("local", in: fixture.directory)
+        let document = fixture.directory.appendingPathComponent("图文.md")
+        let original = "![本地](local.png) ![再用一次](./local.png) ![网络](https://source.example.org/remote.png) ![失败](missing.png)"
+        try Data(original.utf8).write(to: document)
+        let clipboardVersion = fixture.pasteboard.changeCount
+
+        fixture.app.convertMarkdown(document)
+        try await waitUntil { fixture.app.markdownConversionResult != nil }
+        let conversion = try XCTUnwrap(fixture.app.markdownConversionResult)
+        XCTAssertEqual(conversion.replaced, 3)
+        XCTAssertEqual(conversion.pending, 1)
+        XCTAssertEqual(try String(contentsOf: document, encoding: .utf8), original)
+        let result = try String(contentsOf: conversion.fileURL, encoding: .utf8)
+        XCTAssertTrue(result.contains("![本地](<https://cdn.example.com/local-"))
+        XCTAssertTrue(result.contains("![再用一次](<https://cdn.example.com/local-"))
+        XCTAssertTrue(result.contains("![网络](<https://cdn.example.com/remote-"))
+        XCTAssertTrue(result.contains("![失败](missing.png)"))
+        let writes = await fixture.provider.objectKeys
+        XCTAssertEqual(writes.count, 2)
+        XCTAssertEqual(fixture.app.uploadItems.map(\.state.title), ["已完成", "已完成", "未完成"])
+        XCTAssertEqual(fixture.pasteboard.changeCount, clipboardVersion)
+    }
+
+    @MainActor
     func testPicGoPartialFailureKeepsIndexedUploadsAndCurrentHistory() async throws {
         let fixture = try makeFixture(failingPrefix: "second-")
         defer { cleanUp(fixture) }
@@ -129,7 +160,8 @@ final class BatchUploadTests: XCTestCase {
     @MainActor
     private func makeFixture(
         failingPrefix: String? = nil, failOnlyOnce: Bool = false,
-        unreachablePrefix: String? = nil, delayedChecks: Bool = false
+        unreachablePrefix: String? = nil, delayedChecks: Bool = false,
+        loadRemoteImage: @escaping @Sendable (URL) async throws -> Data = { _ in throw URLError(.badURL) }
     ) throws -> Fixture {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let config = ConfigurationStore(fileURL: directory.appendingPathComponent("configuration.json"))
@@ -140,7 +172,9 @@ final class BatchUploadTests: XCTestCase {
             failingPrefix: failingPrefix, failOnlyOnce: failOnlyOnce,
             unreachablePrefix: unreachablePrefix, delayedChecks: delayedChecks
         )
-        let app = AppState(configurationStore: config, historyStore: history, pasteboard: pasteboard) { _ in provider }
+        let app = AppState(
+            configurationStore: config, historyStore: history, pasteboard: pasteboard, loadRemoteImage: loadRemoteImage
+        ) { _ in provider }
         return Fixture(app: app, history: history, directory: directory, pasteboard: pasteboard, provider: provider)
     }
 

@@ -37,6 +37,60 @@ enum PicWingTheme {
     }
 }
 
+struct ActionButtonStyle: ButtonStyle {
+    enum Emphasis {
+        case secondary
+        case primary
+        case quiet
+    }
+
+    var emphasis: Emphasis = .secondary
+    var minimumWidth: CGFloat? = nil
+
+    func makeBody(configuration: Configuration) -> some View {
+        Face(configuration: configuration, emphasis: emphasis, minimumWidth: minimumWidth)
+    }
+
+    private struct Face: View {
+        let configuration: Configuration
+        let emphasis: Emphasis
+        let minimumWidth: CGFloat?
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var isHovering = false
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+
+            configuration.label
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .foregroundStyle(foreground)
+                .padding(.horizontal, 10)
+                .frame(minWidth: minimumWidth, minHeight: 30)
+                .background(fill, in: shape)
+                .contentShape(shape)
+                .opacity(isEnabled ? 1 : 0.5)
+                .onHover { isHovering = $0 }
+        }
+
+        private var foreground: Color {
+            if emphasis == .primary { return .white }
+            if configuration.role == .destructive { return .red }
+            return emphasis == .quiet ? .secondary : .primary
+        }
+
+        private var fill: Color {
+            let pressed = isEnabled && configuration.isPressed
+            let hovered = isEnabled && isHovering
+            if emphasis == .primary {
+                return PicWingTheme.actionBlue.opacity(pressed ? 0.78 : hovered ? 0.9 : 1)
+            }
+            return Color.primary.opacity(pressed ? 0.14 : hovered ? 0.10 : emphasis == .quiet ? 0 : 0.055)
+        }
+    }
+}
+
 struct SettingsPageTitle: View {
     let title: String
     let subtitle: String

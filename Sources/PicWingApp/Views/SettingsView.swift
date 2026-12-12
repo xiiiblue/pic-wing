@@ -129,6 +129,7 @@ struct SettingsView: View {
                             .font(.callout)
                         Spacer()
                         Button("打开数据目录") { appState.openDataDirectoryInFinder() }
+                            .buttonStyle(ActionButtonStyle())
                     }
                     .padding(.horizontal, 28)
                     .padding(.top, 12)

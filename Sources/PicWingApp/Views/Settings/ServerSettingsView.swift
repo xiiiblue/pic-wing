@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ServerSettingsView: View {
     @EnvironmentObject private var appState: AppState
+    @FocusState private var isPortFocused: Bool
 
     @State private var isCheckingHealth = false
     @State private var healthResultMessage: String?
@@ -61,22 +62,29 @@ struct ServerSettingsView: View {
 
             HStack(spacing: 10) {
                 Text("监听端口")
-                    .font(.callout)
+                    .font(.callout.weight(.semibold))
+                Spacer(minLength: 0)
                 TextField("36677", value: portBinding, format: .number.grouping(.never))
                     .accessibilityLabel("监听端口")
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(.body, design: .monospaced))
-                    .frame(width: 92)
-                    .multilineTextAlignment(.trailing)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12, design: .monospaced))
+                    .multilineTextAlignment(.center)
+                    .focused($isPortFocused)
+                    .padding(.horizontal, 8)
+                    .frame(width: 76, height: 30)
+                    .background(PicWingTheme.insetFill, in: RoundedRectangle(cornerRadius: 8))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8)
+                            .strokeBorder(isPortFocused ? PicWingTheme.accent : PicWingTheme.hairline)
+                            .allowsHitTesting(false)
+                    }
                     .onSubmit {
                         appState.restartServer()
                     }
                 Button("应用并重启") {
                     appState.restartServer()
                 }
-                .buttonStyle(.bordered)
-
-                Spacer()
+                .buttonStyle(ActionButtonStyle(minimumWidth: 92))
             }
 
             Divider()
@@ -97,7 +105,8 @@ struct ServerSettingsView: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(isCheckingHealth ? "正在检查…" : "检查本地连通") { checkHealth() }
+                Button(isCheckingHealth ? "检查中…" : "检查连接") { checkHealth() }
+                    .buttonStyle(ActionButtonStyle(minimumWidth: 92))
                     .disabled(isCheckingHealth || !appState.serverStatus.isRunning)
             }
             if let healthResultMessage {
@@ -113,7 +122,8 @@ struct ServerSettingsView: View {
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button(uploadTestTask == nil ? "验证图片上传" : "正在验证…") { testUpload() }
+                Button(uploadTestTask == nil ? "测试上传" : "测试中…") { testUpload() }
+                    .buttonStyle(ActionButtonStyle(minimumWidth: 92))
                     .disabled(uploadTestTask != nil || !appState.serverStatus.isRunning
                               || appState.configuration.activeProvider == nil || appState.isUploading)
             }
@@ -147,6 +157,7 @@ struct ServerSettingsView: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("复制令牌") { appState.copyLocalUploadToken() }
+                    .buttonStyle(ActionButtonStyle(minimumWidth: 92))
                     .disabled(!appState.configuration.serverEnabled)
             }
         }

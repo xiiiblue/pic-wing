@@ -76,8 +76,7 @@ struct GeneralSettingsView: View {
                         Button("在访达中显示") {
                             appState.openDataDirectoryInFinder()
                         }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
+                        .buttonStyle(ActionButtonStyle())
                     }
 
                     Divider()
@@ -108,7 +107,7 @@ struct GeneralSettingsView: View {
                                     .padding(.vertical, 2)
                                     .background(Capsule().fill(Color.primary.opacity(0.06)))
                             }
-                            Text("原生 SwiftUI / AppKit 轻量级 macOS Markdown 图床上传工具，零第三方依赖。")
+                            Text("使用SwiftUI和AppKit构建的macOS菜单栏图床上传工具。")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

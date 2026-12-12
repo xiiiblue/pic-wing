@@ -7,6 +7,8 @@ private struct UploadInput: Sendable {
     enum Source: Sendable {
         case file(URL)
         case clipboard(Data, filename: String)
+        case remote(URL)
+        case unsupported(String)
     }
 
     let source: Source
@@ -17,6 +19,8 @@ private struct UploadInput: Sendable {
         switch source {
         case .file(let url): return url.lastPathComponent
         case .clipboard(_, let filename): return filename
+        case .remote(let url): return url.lastPathComponent.isEmpty ? (url.host ?? "网络图片") : url.lastPathComponent
+        case .unsupported: return "未识别的图片引用"
         }
     }
 
@@ -25,7 +29,7 @@ private struct UploadInput: Sendable {
         return false
     }
 
-    func readData() async throws -> Data {
+    func readData(loadRemoteImage: @Sendable (URL) async throws -> Data) async throws -> Data {
         let limit = ImageProcessor.maximumInputBytes
         let data: Data
         switch source {
@@ -40,6 +44,10 @@ private struct UploadInput: Sendable {
             data = try handle.read(upToCount: limit + 1) ?? Data()
         case .clipboard(let bytes, _):
             data = bytes
+        case .remote(let url):
+            data = try await loadRemoteImage(url)
+        case .unsupported(let message):
+            throw AppStateError.markdownConversion(message)
         }
         guard data.count <= limit else { throw AppStateError.imageTooLarge(filename) }
         guard ImageProcessor.sniffMIMEType(data: data) != nil else {
@@ -91,6 +99,12 @@ struct UploadProgress: Equatable {
     let completed: Int
     let total: Int
     let currentItem: UploadItemProgress?
+}
+
+struct MarkdownConversionResult: Equatable {
+    let fileURL: URL
+    let replaced: Int
+    let pending: Int
 }
 
 struct UploadItemProgress: Equatable, Identifiable {
@@ -198,6 +212,7 @@ enum AppStateError: Error, LocalizedError {
     case tooManyImages
     case invalidFilePath
     case invalidLocalUploadResponse
+    case markdownConversion(String)
 
     var errorDescription: String? {
         switch self {
@@ -212,6 +227,7 @@ enum AppStateError: Error, LocalizedError {
         case .tooManyImages: return "每次最多上传 100 张图片"
         case .invalidFilePath: return "本地上传接口需要图片的绝对路径"
         case .invalidLocalUploadResponse: return "没有收到有效的本地上传结果"
+        case .markdownConversion(let message): return message
         }
     }
 }
@@ -236,6 +252,7 @@ final class AppState: ObservableObject {
     @Published private(set) var configurationWarning: String?
     @Published private(set) var historyWarning: String?
     @Published private(set) var uploadSummary: String?
+    @Published private(set) var markdownConversionResult: MarkdownConversionResult?
     @Published private(set) var checkingHistoryLinks: Set<UUID> = []
     @Published private var retryBatch: UploadBatch?
 
@@ -263,6 +280,7 @@ final class AppState: ObservableObject {
     private let keychain: KeychainStore
     private let pasteboard: NSPasteboard
     private let makeRuntimeProvider: (ProviderConfiguration) throws -> any StorageProvider
+    private let loadRemoteImage: @Sendable (URL) async throws -> Data
     private var picGoServer: PicGoHTTPServer?
     private var serverStartTask: Task<Void, Never>?
     private var manualUploadTask: Task<Void, Never>?
@@ -280,12 +298,14 @@ final class AppState: ObservableObject {
         historyStore: HistoryStore = .defaultStore(),
         keychain: KeychainStore = KeychainStore(),
         pasteboard: NSPasteboard = .general,
+        loadRemoteImage: @escaping @Sendable (URL) async throws -> Data = { try await RemoteImageLoader.load($0) },
         makeRuntimeProvider: ((ProviderConfiguration) throws -> any StorageProvider)? = nil
     ) {
         self.configurationStore = configurationStore
         self.historyStore = historyStore
         self.keychain = keychain
         self.pasteboard = pasteboard
+        self.loadRemoteImage = loadRemoteImage
         self.makeRuntimeProvider = makeRuntimeProvider ?? { provider in
             try RuntimeProviderFactory.makeProvider(from: provider, keychain: keychain)
         }
@@ -327,9 +347,10 @@ final class AppState: ObservableObject {
         clipboardHasImage = false
         clipboardPreviewImage = nil
         guard let inputs = try? clipboardImageInputs(), let input = inputs.first else { return }
+        let loadRemoteImage = loadRemoteImage
         clipboardPreviewTask = Task { [weak self] in
             let worker = Task.detached(priority: .utility) {
-                guard let data = try? await input.readData() else { return nil as Data? }
+                guard let data = try? await input.readData(loadRemoteImage: loadRemoteImage) else { return nil as Data? }
                 return ImageProcessor().makeThumbnail(data: data)
             }
             let thumbnail = await withTaskCancellationHandler {
@@ -384,6 +405,105 @@ final class AppState: ObservableObject {
         } catch {
             notifyFailure(error)
         }
+    }
+
+    func chooseAndConvertMarkdown() {
+        guard !isUploading, manualUploadTask == nil else { return }
+        guard let provider = configuration.activeProvider else {
+            openSettings(section: .providers)
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.title = "转换Markdown图片"
+        panel.message = "使用「\(provider.name)」上传文档中的图片，并在原目录另存一份Markdown。"
+        panel.prompt = "上传并转换"
+        panel.allowedContentTypes = ["md", "markdown", "mdown", "mkd"].compactMap { UTType(filenameExtension: $0) }
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        convertMarkdown(url)
+    }
+
+    func convertMarkdown(_ url: URL) {
+        guard !isUploading, manualUploadTask == nil else { return }
+        guard let provider = configuration.activeProvider else {
+            notifyFailure(AppStateError.noActiveProvider)
+            return
+        }
+        let options = UploadOptions(configuration: configuration)
+        retryBatch = nil
+        uploadItems = []
+        uploadSummary = nil
+        markdownConversionResult = nil
+        manualUploadTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.manualUploadTask = nil }
+            do {
+                try await self.convertMarkdown(url, provider: provider, options: options)
+            } catch {
+                self.uploadSummary = error.localizedDescription
+                self.notifyFailure(error)
+            }
+        }
+    }
+
+    private func convertMarkdown(_ url: URL, provider: ProviderConfiguration, options: UploadOptions) async throws {
+        let document = try await MarkdownImageDocument.load(url)
+        guard document.referenceCount > 0 else {
+            throw AppStateError.markdownConversion("没有找到可以转换的图片引用。")
+        }
+        let alreadyHosted = Set(history.filter { $0.providerID == provider.id && $0.linkWarning == nil }.map(\.remoteURL))
+        var existingLinks: [MarkdownImageDocument.Source: URL] = [:]
+        let sources = document.sources.filter { source in
+            if case .remote(let url) = source, alreadyHosted.contains(url) {
+                existingLinks[source] = url
+                return false
+            }
+            return true
+        }
+        guard !sources.isEmpty else {
+            let message = "这些图片已在当前图床，无需转换。"
+            uploadSummary = message
+            showToast(.info, message: message)
+            return
+        }
+        guard sources.count <= 100 else { throw AppStateError.tooManyImages }
+        guard FileManager.default.isWritableFile(atPath: url.deletingLastPathComponent().path) else {
+            throw AppStateError.markdownConversion("无法在Markdown所在目录保存副本，请检查目录的写入权限。")
+        }
+        let inputs = sources.map { source in
+            switch source {
+            case .local(let url): return UploadInput(source: .file(url))
+            case .remote(let url): return UploadInput(source: .remote(url))
+            case .unsupported(let message): return UploadInput(source: .unsupported(message))
+            }
+        }
+        let batch = UploadBatch(inputs: inputs, provider: provider, options: options)
+        let result = try await performUploads(batch)
+        let links = Dictionary(uniqueKeysWithValues: result.completed.compactMap { item in
+            item.outcome.linkWarning == nil ? (sources[item.index], item.outcome.remoteURL) : nil
+        })
+        guard !links.isEmpty else {
+            let reason = result.firstError ?? result.linkWarning ?? "请在本批明细中查看结果。"
+            throw AppStateError.markdownConversion("未能转换图片。\(reason)")
+        }
+        let newFile: URL
+        do {
+            newFile = try await document.saveCopy(replacing: links)
+        } catch {
+            throw AppStateError.markdownConversion("图片已上传，但无法保存Markdown副本。可从上传历史找回链接。\(error.localizedDescription)")
+        }
+        let replaced = document.replacementCount(for: links)
+        let remaining = document.referenceCount - replaced - document.replacementCount(for: existingLinks)
+        markdownConversionResult = MarkdownConversionResult(fileURL: newFile, replaced: replaced, pending: remaining)
+        let message = remaining > 0
+            ? "已替换\(replaced)处图片引用，\(remaining)处保留原链接。"
+            : "已替换\(replaced)处图片引用，转换文件已保存。"
+        uploadSummary = result.historyError.map { message + " 上传历史保存失败：\($0)" } ?? message
+        showToast(remaining > 0 ? .info : .success, message: message, duration: 4)
+        setTransientFeedback(.success, duration: 2.4)
+        NotificationService.shared.send(title: "PicWing Markdown转换完成", body: "\(message) \(newFile.lastPathComponent)")
     }
 
     func uploadForPicGo(paths: [String]?) async throws -> [String] {
@@ -791,6 +911,7 @@ final class AppState: ObservableObject {
         let clipboardVersion = pasteboard.changeCount
         retryBatch = nil
         uploadSummary = nil
+        markdownConversionResult = nil
         manualUploadTask = Task { [weak self] in
             guard let self else { return }
             defer { self.manualUploadTask = nil }
@@ -858,7 +979,7 @@ final class AppState: ObservableObject {
                     let input = batch.inputs[index]
                     uploadItems[index].state = .processing
                     do {
-                        let data = try await input.readData()
+                        let data = try await input.readData(loadRemoteImage: loadRemoteImage)
                         var options = batch.options
                         if input.isClipboardTIFF && options.imageOutputFormat == .original {
                             options.imageOutputFormat = .png

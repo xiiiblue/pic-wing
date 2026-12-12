@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 
 struct PopoverView: View {
     static let panelSize = CGSize(width: 444, height: 542)
+    private let panelActionStyle = ActionButtonStyle(minimumWidth: 72)
 
     @EnvironmentObject private var appState: AppState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -13,6 +14,7 @@ struct PopoverView: View {
     @State private var isDropTargeted = false
     @State private var isGridView = true
     @State private var showsUploadItems = false
+    @State private var isMarkdownEntryHovered = false
 
     private var activeProvider: ProviderConfiguration? { appState.configuration.activeProvider }
 
@@ -22,6 +24,9 @@ struct PopoverView: View {
                 header
                 uploadCard
                 quickSettings
+                if !appState.isUploading, activeProvider != nil || appState.markdownConversionResult != nil {
+                    markdownCard
+                }
                 uploadFeedback
                 batchDetails
                 recentUploads
@@ -43,7 +48,7 @@ struct PopoverView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .center, spacing: 10) {
             PicWingBrandMark(size: 30)
                 .accessibilityHidden(true)
             Text("PicWing")
@@ -55,10 +60,10 @@ struct PopoverView: View {
                 onOpenSettings(nil)
             } label: {
                 Label("设置", systemImage: "gearshape")
-                    .font(.system(size: 12, weight: .medium))
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(panelActionStyle)
             .keyboardShortcut(",", modifiers: .command)
+            .help("打开PicWing设置（⌘,）")
         }
     }
 
@@ -138,6 +143,88 @@ struct PopoverView: View {
                 clipboardButton(primary: false)
             }
         }
+    }
+
+    private var markdownCard: some View {
+        VStack(spacing: 0) {
+            Button {
+                appState.chooseAndConvertMarkdown()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "doc.text.image")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(PicWingTheme.accent)
+                        .frame(width: 34, height: 34)
+                        .background(PicWingTheme.insetFill, in: RoundedRectangle(cornerRadius: 9))
+                        .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Markdown图片转换")
+                            .font(.system(size: 13, weight: .semibold))
+                        Text("上传文档里的图片，另存副本")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Spacer(minLength: 8)
+
+                    HStack(spacing: 5) {
+                        Text("选择文档…")
+                            .font(.system(size: 12, weight: .semibold))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 8, weight: .semibold))
+                            .accessibilityHidden(true)
+                    }
+                    .foregroundStyle(PicWingTheme.accent)
+                    .fixedSize()
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Markdown图片转换，选择文档")
+            .accessibilityHint("上传文档里的图片，在原目录另存副本")
+            .onHover { isMarkdownEntryHovered = $0 }
+
+            if let conversion = appState.markdownConversionResult {
+                Divider().padding(.horizontal, 12)
+                markdownResultRow(conversion)
+            }
+        }
+        .background(PicWingTheme.surfaceFill, in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(isMarkdownEntryHovered ? PicWingTheme.accent.opacity(0.38) : PicWingTheme.hairline)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func markdownResultRow(_ conversion: MarkdownConversionResult) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: conversion.pending == 0 ? "checkmark.circle.fill" : "exclamationmark.triangle")
+                .foregroundStyle(conversion.pending == 0 ? Color.green : Color.orange)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(conversion.fileURL.lastPathComponent)
+                    .fontWeight(.semibold)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                if let summary = appState.uploadSummary {
+                    Text(summary)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 4)
+            Button("在Finder中显示") {
+                NSWorkspace.shared.activateFileViewerSelecting([conversion.fileURL])
+            }
+            .buttonStyle(ActionButtonStyle())
+        }
+        .font(.system(size: 12))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
     }
 
     private func clipboardButton(primary: Bool) -> some View {
@@ -265,13 +352,15 @@ struct PopoverView: View {
 
     @ViewBuilder
     private var uploadFeedback: some View {
-        if let toast = appState.toast {
-            feedbackRow(message: toast.message, icon: toastIcon(toast.kind), color: toastColor(toast.kind), canDismiss: true)
-        } else if let summary = appState.uploadSummary, !appState.isUploading {
-            feedbackRow(message: summary, icon: "exclamationmark.circle", color: .orange, canDismiss: false)
-        } else if appState.canRetryUpload {
-            Button("重试 \(appState.retryUploadCount) 张") { appState.retryFailedUploads() }
-                .controlSize(.small)
+        if appState.markdownConversionResult == nil || appState.isUploading {
+            if let toast = appState.toast {
+                feedbackRow(message: toast.message, icon: toastIcon(toast.kind), color: toastColor(toast.kind), canDismiss: true)
+            } else if let summary = appState.uploadSummary, !appState.isUploading {
+                feedbackRow(message: summary, icon: "exclamationmark.circle", color: .orange, canDismiss: false)
+            } else if appState.canRetryUpload {
+                Button("重试 \(appState.retryUploadCount) 张") { appState.retryFailedUploads() }
+                    .controlSize(.small)
+            }
         }
     }
 
@@ -412,30 +501,32 @@ struct PopoverView: View {
     }
 
     private var footer: some View {
-        HStack {
+        HStack(alignment: .center, spacing: 10) {
             Button {
                 onOpenSettings(.server)
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     StatusDot(color: serverColor, isActive: appState.serverStatus.isRunning)
                     Text(appState.serverStatus.editorIntegrationLabel)
-                        .lineLimit(1)
                 }
             }
-            .buttonStyle(.plain)
+            .buttonStyle(ActionButtonStyle(emphasis: .quiet))
             .accessibilityLabel("编辑器接入")
             .accessibilityValue(appState.serverStatus.editorIntegrationLabel)
+            .help("打开本地服务设置")
 
             Spacer()
 
-            Button("退出") { NSApplication.shared.terminate(nil) }
-                .buttonStyle(.plain)
-                .keyboardShortcut("q", modifiers: .command)
-                .help("退出 PicWing（⌘Q）")
+            Button {
+                NSApplication.shared.terminate(nil)
+            } label: {
+                Label("退出", systemImage: "rectangle.portrait.and.arrow.right")
+            }
+            .buttonStyle(panelActionStyle)
+            .keyboardShortcut("q", modifiers: .command)
+            .help("退出PicWing（⌘Q）")
         }
-        .font(.system(size: 11, weight: .medium))
-        .foregroundStyle(.secondary)
-        .padding(.top, 8)
+        .padding(.top, 6)
         .overlay(alignment: .top) {
             Rectangle().fill(PicWingTheme.hairline).frame(height: 1)
         }
