@@ -21,6 +21,7 @@ public struct ProviderConfiguration: Codable, Sendable, Equatable, Identifiable 
     public var s3: S3ProviderConfig?
     public var github: GitHubProviderConfig?
     public var secretAccount: String
+    public var lastVerifiedAt: Date?
 
     public init(
         id: String = UUID().uuidString,
@@ -28,7 +29,8 @@ public struct ProviderConfiguration: Codable, Sendable, Equatable, Identifiable 
         kind: ProviderKind,
         s3: S3ProviderConfig? = nil,
         github: GitHubProviderConfig? = nil,
-        secretAccount: String? = nil
+        secretAccount: String? = nil,
+        lastVerifiedAt: Date? = nil
     ) {
         self.id = id
         self.name = name
@@ -36,6 +38,7 @@ public struct ProviderConfiguration: Codable, Sendable, Equatable, Identifiable 
         self.s3 = s3
         self.github = github
         self.secretAccount = secretAccount ?? "provider.\(id).secret"
+        self.lastVerifiedAt = lastVerifiedAt
     }
 
     public static func s3Template() -> ProviderConfiguration {
@@ -60,9 +63,40 @@ public struct ProviderConfiguration: Codable, Sendable, Equatable, Identifiable 
             github: GitHubProviderConfig(repo: "", branch: "main", pathPrefix: "", customDomain: nil)
         )
     }
+
+    /// 只比较实际写入位置。密钥、显示名称和公开域名的修改不影响已写入对象的归属。
+    public var storageIdentity: String {
+        let parts: [String]
+        switch kind {
+        case .s3:
+            guard let s3 else { return "unconfigured-s3-\(id)" }
+            parts = [kind.rawValue, s3.endpoint, s3.region, s3.bucket, String(s3.pathStyle)]
+        case .github:
+            guard let github else { return "unconfigured-github-\(id)" }
+            parts = [kind.rawValue, github.repo, github.branch, github.pathPrefix]
+        }
+        return SigV4Signer.sha256Hex(parts.map { "\($0.utf8.count):\($0)" }.joined())
+    }
+
+    public func publicURL(for objectKey: String) throws -> URL {
+        switch kind {
+        case .s3:
+            guard let s3 else { throw ProviderFactoryError.malformedProviderConfiguration("缺少S3参数") }
+            return try s3.publicURL(for: objectKey)
+        case .github:
+            guard let github else { throw ProviderFactoryError.malformedProviderConfiguration("缺少GitHub参数") }
+            return try github.publicURL(for: objectKey)
+        }
+    }
 }
 
 public struct AppConfiguration: Codable, Sendable, Equatable {
+    public static let defaultServerPort = 36677
+
+    public static func isValidServerPort(_ port: Int) -> Bool {
+        (1...65535).contains(port)
+    }
+
     public var providers: [ProviderConfiguration]
     public var activeProviderID: String?
     public var namingTemplate: String
@@ -73,9 +107,15 @@ public struct AppConfiguration: Codable, Sendable, Equatable {
     public var outputFormat: OutputFormat
     public var serverEnabled: Bool
     public var serverAllowsLegacyClients: Bool
-    public var serverPort: Int
+    public var serverPort: Int {
+        didSet {
+            if !Self.isValidServerPort(serverPort) { serverPort = oldValue }
+        }
+    }
     public var launchAtLoginEnabled: Bool
     public var globalHotKeyEnabled: Bool
+    public var stripLocationMetadata: Bool
+    public var serverTreatsEmptyListAsClipboard: Bool
 
     public init(
         providers: [ProviderConfiguration] = [],
@@ -88,9 +128,11 @@ public struct AppConfiguration: Codable, Sendable, Equatable {
         outputFormat: OutputFormat = .markdown,
         serverEnabled: Bool = false,
         serverAllowsLegacyClients: Bool = false,
-        serverPort: Int = 36677,
+        serverPort: Int = AppConfiguration.defaultServerPort,
         launchAtLoginEnabled: Bool = false,
-        globalHotKeyEnabled: Bool = true
+        globalHotKeyEnabled: Bool = true,
+        stripLocationMetadata: Bool = true,
+        serverTreatsEmptyListAsClipboard: Bool = true
     ) {
         self.providers = providers
         self.activeProviderID = activeProviderID
@@ -102,9 +144,11 @@ public struct AppConfiguration: Codable, Sendable, Equatable {
         self.outputFormat = outputFormat
         self.serverEnabled = serverEnabled
         self.serverAllowsLegacyClients = serverAllowsLegacyClients
-        self.serverPort = serverPort
+        self.serverPort = Self.isValidServerPort(serverPort) ? serverPort : Self.defaultServerPort
         self.launchAtLoginEnabled = launchAtLoginEnabled
         self.globalHotKeyEnabled = globalHotKeyEnabled
+        self.stripLocationMetadata = stripLocationMetadata
+        self.serverTreatsEmptyListAsClipboard = serverTreatsEmptyListAsClipboard
     }
 
     public static let `default` = AppConfiguration()
@@ -124,14 +168,15 @@ public struct AppConfiguration: Codable, Sendable, Equatable {
             serverAllowsLegacyClients: try values.decodeIfPresent(Bool.self, forKey: .serverAllowsLegacyClients) ?? false,
             serverPort: try values.decodeIfPresent(Int.self, forKey: .serverPort) ?? Self.default.serverPort,
             launchAtLoginEnabled: try values.decodeIfPresent(Bool.self, forKey: .launchAtLoginEnabled) ?? Self.default.launchAtLoginEnabled,
-            globalHotKeyEnabled: try values.decodeIfPresent(Bool.self, forKey: .globalHotKeyEnabled) ?? Self.default.globalHotKeyEnabled
+            globalHotKeyEnabled: try values.decodeIfPresent(Bool.self, forKey: .globalHotKeyEnabled) ?? Self.default.globalHotKeyEnabled,
+            stripLocationMetadata: try values.decodeIfPresent(Bool.self, forKey: .stripLocationMetadata) ?? true,
+            serverTreatsEmptyListAsClipboard: try values.decodeIfPresent(Bool.self, forKey: .serverTreatsEmptyListAsClipboard) ?? true
         )
     }
 
     public var activeProvider: ProviderConfiguration? {
-        if let activeProviderID,
-           let provider = providers.first(where: { $0.id == activeProviderID }) {
-            return provider
+        if let activeProviderID, !activeProviderID.isEmpty {
+            return providers.first { $0.id == activeProviderID }
         }
         return providers.first
     }

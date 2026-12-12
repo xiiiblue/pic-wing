@@ -1,13 +1,20 @@
 import PicWingCore
 import SwiftUI
 
-struct SettingsView: View {
-    @EnvironmentObject private var appState: AppState
-
-    private var appVersion: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
+enum AppVersion {
+    static var label: String {
+        guard let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String else { return "开发版" }
         return "v\(short)"
     }
+
+    static var full: String {
+        guard let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String else { return label }
+        return "\(label) (\(build))"
+    }
+}
+
+struct SettingsView: View {
+    @EnvironmentObject private var appState: AppState
 
     var body: some View {
         HStack(spacing: 0) {
@@ -39,9 +46,9 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text("PicWing")
                             .font(.system(size: 16, weight: .bold))
-                        Text(appVersion)
-                            .font(.system(size: 10.5, weight: .medium, design: .rounded))
-                            .foregroundStyle(.secondary)
+                        Text(AppVersion.label)
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundStyle(PicWingTheme.muted)
                     }
                     Spacer()
                 }
@@ -49,8 +56,13 @@ struct SettingsView: View {
                 .padding(.top, 40)
                 .padding(.bottom, 19)
 
-                VStack(spacing: 3) {
-                    ForEach(SettingsSection.allCases) { section in
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach([SettingsSection.history, .providers, .upload, .server, .general]) { section in
+                        if section == .providers {
+                            Divider().padding(.horizontal, 8).padding(.vertical, 10)
+                            Text("偏好设置").font(.callout).foregroundStyle(PicWingTheme.muted)
+                                .padding(.leading, 12).padding(.bottom, 5)
+                        }
                         SidebarNavButton(
                             section: section,
                             isSelected: appState.selectedSettingsSection == section,
@@ -65,6 +77,18 @@ struct SettingsView: View {
 
                 Spacer()
 
+                if let toast = appState.toast {
+                    Button { appState.dismissToast() } label: {
+                        Text(toast.message).font(.callout).lineLimit(3).help(toast.message)
+                            .multilineTextAlignment(.leading)
+                            .foregroundStyle(toast.kind == .error ? Color.red : PicWingTheme.accent)
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                            .background(PicWingTheme.surfaceFill, in: RoundedRectangle(cornerRadius: 9))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("点击关闭提示")
+                    .padding(.horizontal, 12).padding(.bottom, 8)
+                }
                 sidebarFooterStatus
                     .padding(.horizontal, 12)
                     .padding(.bottom, 14)
@@ -83,13 +107,13 @@ struct SettingsView: View {
                         isActive: appState.serverStatus.isRunning
                     )
                     Text(appState.serverStatus.editorIntegrationLabel)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .lineLimit(1)
                     Spacer(minLength: 2)
                 }
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(PicWingTheme.muted)
             .accessibilityLabel("编辑器接入")
             .accessibilityValue(appState.serverStatus.editorIntegrationLabel)
 
@@ -97,12 +121,12 @@ struct SettingsView: View {
                 appState.selectedSettingsSection = .providers
             } label: {
                 Label(appState.configuration.activeProvider?.name ?? "未配置图床", systemImage: "cloud")
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(PicWingTheme.muted)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 9)
@@ -128,6 +152,9 @@ struct SettingsView: View {
                             .foregroundStyle(.red)
                             .font(.callout)
                         Spacer()
+                        if appState.preferenceSaveTask != nil {
+                            Button("重新保存") { appState.flushPreferences() }
+                        }
                         Button("打开数据目录") { appState.openDataDirectoryInFinder() }
                             .buttonStyle(ActionButtonStyle())
                     }
@@ -150,6 +177,7 @@ struct SettingsView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .padding(.top, 12)
+                .disabled(!appState.configurationLoaded && appState.selectedSettingsSection != .history)
             }
         }
     }
@@ -178,8 +206,8 @@ private struct SidebarNavButton: View {
                 Spacer()
                 if historyCount > 0 {
                     Text("\(historyCount)")
-                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(PicWingTheme.muted)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
                         .background(Capsule().fill(PicWingTheme.accent.opacity(0.10)))

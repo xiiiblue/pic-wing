@@ -33,17 +33,20 @@ public struct ImageProcessingOptions: Sendable, Equatable {
     public var compressionEnabled: Bool
     public var compressionQuality: Double
     public var outputFormat: ImageOutputFormat
+    public var stripLocationMetadata: Bool
 
     public init(
         maximumWidth: Int? = nil,
         compressionEnabled: Bool = false,
         compressionQuality: Double = 0.82,
-        outputFormat: ImageOutputFormat = .original
+        outputFormat: ImageOutputFormat = .original,
+        stripLocationMetadata: Bool = true
     ) {
         self.maximumWidth = maximumWidth
         self.compressionEnabled = compressionEnabled
         self.compressionQuality = min(max(compressionQuality, 0.01), 1.0)
         self.outputFormat = outputFormat
+        self.stripLocationMetadata = stripLocationMetadata
     }
 }
 
@@ -72,6 +75,7 @@ public enum ImageProcessingError: Error, LocalizedError, Equatable {
     case cannotEncodeImage
     case webPNotSupported
     case imageTooLarge
+    case cannotRemoveGPS
 
     public var errorDescription: String? {
         switch self {
@@ -81,6 +85,7 @@ public enum ImageProcessingError: Error, LocalizedError, Equatable {
         case .cannotEncodeImage: return "无法编码图片"
         case .webPNotSupported: return "当前系统不支持编码 WebP"
         case .imageTooLarge: return "图片像素过多（最多 8000 万像素）"
+        case .cannotRemoveGPS: return "无法无损移除这张图片的GPS信息，已停止上传。请先移除位置，或确认可以公开位置后关闭移除选项。"
         }
     }
 }
@@ -121,13 +126,14 @@ public struct ImageProcessor: Sendable {
                   CGImageSourceGetStatusAtIndex(source, 0) == .statusComplete else {
                 throw ImageProcessingError.cannotDecodeImage
             }
+            let cleaned = options.stripLocationMetadata ? try removingGPSIfNeeded(source) : nil
             return ProcessedImage(
-                data: data,
+                data: cleaned ?? data,
                 mimeType: inputMIMEType,
                 fileExtension: Self.fileExtension(forMIMEType: inputMIMEType),
                 width: displayWidth,
                 height: displayHeight,
-                wasTransformed: false
+                wasTransformed: cleaned != nil
             )
         }
 
@@ -157,6 +163,47 @@ public struct ImageProcessor: Sendable {
             height: outputImage.height,
             wasTransformed: true
         )
+    }
+
+    private func containsGPS(_ source: CGImageSource) throws -> Bool {
+        let properties = CGImageSourceCopyProperties(source, nil) as? [CFString: Any]
+        if properties?[kCGImagePropertyGPSDictionary] != nil { return true }
+        for index in 0..<CGImageSourceGetCount(source) {
+            try Task.checkCancellation()
+            guard let frame = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any] else {
+                throw ImageProcessingError.cannotRemoveGPS
+            }
+            if frame[kCGImagePropertyGPSDictionary] != nil { return true }
+            if let metadata = CGImageSourceCopyMetadataAtIndex(source, index, nil),
+               let tags = CGImageMetadataCopyTags(metadata) as? [CGImageMetadataTag],
+               tags.contains(where: { (CGImageMetadataTagCopyName($0) as String?)?.hasPrefix("GPS") == true }) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// 仅在检测到标准GPS字段时创建副本。无法确认多帧图的时序和帧数据时，保留原件并拒绝上传。
+    private func removingGPSIfNeeded(_ source: CGImageSource) throws -> Data? {
+        guard try containsGPS(source) else { return nil }
+        let output = NSMutableData()
+        guard CGImageSourceGetCount(source) == 1, let type = CGImageSourceGetType(source),
+              let destination = CGImageDestinationCreateWithData(output, type, 1, nil),
+              let before = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as NSDictionary? else {
+            throw ImageProcessingError.cannotRemoveGPS
+        }
+        var options: [CFString: Any] = [kCGImageMetadataShouldExcludeGPS: true]
+        options[kCGImageDestinationMetadata] = CGImageSourceCopyMetadataAtIndex(source, 0, nil)
+        guard CGImageDestinationCopyImageSource(destination, source, options as CFDictionary, nil),
+              let clean = CGImageSourceCreateWithData(output, nil), CGImageSourceGetCount(clean) == 1,
+              let after = CGImageSourceCopyPropertiesAtIndex(clean, 0, nil) as NSDictionary?,
+              try !containsGPS(clean) else { throw ImageProcessingError.cannotRemoveGPS }
+        for key in [kCGImagePropertyPixelWidth, kCGImagePropertyPixelHeight, kCGImagePropertyOrientation, kCGImagePropertyProfileName] {
+            guard before[key] as? NSObject == after[key] as? NSObject else {
+                throw ImageProcessingError.cannotRemoveGPS
+            }
+        }
+        return output as Data
     }
 
     public func makeThumbnail(data: Data, maximumWidth: Int = 128) -> Data? {

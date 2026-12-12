@@ -5,706 +5,363 @@ import UniformTypeIdentifiers
 
 struct PopoverView: View {
     static let panelSize = CGSize(width: 444, height: 542)
-    private let panelActionStyle = ActionButtonStyle(minimumWidth: 72)
-
-    @EnvironmentObject private var appState: AppState
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @EnvironmentObject private var app: AppState
     let onOpenSettings: (SettingsSection?) -> Void
+    @State private var showClipboardFiles = false
+    @State private var isTargeted = false
+    @State private var showsBatch = false
 
-    @State private var isDropTargeted = false
-    @State private var isGridView = true
-    @State private var showsUploadItems = false
-    @State private var isMarkdownEntryHovered = false
-
-    private var activeProvider: ProviderConfiguration? { appState.configuration.activeProvider }
+    private var target: ProviderConfiguration? { app.configuration.activeProvider }
+    private var hasBatch: Bool { !app.uploadItems.isEmpty || app.isUploading || app.canRetryUpload }
+    private var inBatch: Bool { showsBatch && hasBatch }
 
     var body: some View {
-        ZStack {
-            VStack(spacing: 13) {
-                header
-                uploadCard
-                quickSettings
-                if !appState.isUploading, activeProvider != nil || appState.markdownConversionResult != nil {
-                    markdownCard
-                }
-                uploadFeedback
-                batchDetails
-                recentUploads
-                footer
+        VStack(spacing: 0) {
+            header.frame(height: 58)
+            uploadArea.frame(height: 118)
+            quickActions.frame(height: 58)
+            Divider()
+            contentHeader.frame(height: 46)
+            if inBatch {
+                BatchList()
+            } else {
+                recentList
             }
-            .padding(16)
-
-            if isDropTargeted && !appState.isUploading {
-                dropOverlay
-                    .transition(.opacity)
-                    .allowsHitTesting(false)
-            }
+            feedback
+            footer.frame(height: 46)
         }
+        .padding(.horizontal, 16)
         .frame(width: Self.panelSize.width, height: Self.panelSize.height)
         .background(PicWingTheme.canvas)
         .tint(PicWingTheme.accent)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: isDropTargeted)
-        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted, perform: handleDrop)
+        .onChange(of: app.currentBatchID, initial: true) { _, _ in
+            showsBatch = app.isUploading || app.canRetryUpload || app.batchWarningCount > 0 || app.uploadItems.count > 1
+        }
+        .onDrop(of: [.fileURL], isTargeted: $isTargeted, perform: handleDrop)
+        .overlay {
+            if isTargeted {
+                RoundedRectangle(cornerRadius: 12).strokeBorder(
+                    app.isUploading ? Color.orange : PicWingTheme.accent, style: StrokeStyle(lineWidth: 3, dash: [8, 4])
+                ).padding(4).allowsHitTesting(false)
+            }
+        }
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
-            PicWingBrandMark(size: 30)
-                .accessibilityHidden(true)
-            Text("PicWing")
-                .font(.system(size: 17, weight: .bold))
-
-            Spacer()
-
-            Button {
-                onOpenSettings(nil)
-            } label: {
-                Label("设置", systemImage: "gearshape")
+        HStack(spacing: 9) {
+            PicWingBrandMark(size: 30).accessibilityHidden(true)
+            Text("PicWing").font(.system(size: 17, weight: .bold, design: .rounded))
+            Spacer(minLength: 4)
+            if let target {
+                Menu {
+                    ForEach(app.configuration.providers) { provider in
+                        Button {
+                            app.setActiveProvider(id: provider.id)
+                        } label: {
+                            let location = provider.s3?.bucket ?? provider.github?.repo ?? ""
+                            Label(provider.name + (location.isEmpty ? "" : " · \(location)"),
+                                  systemImage: provider.id == target.id ? "checkmark" : "cloud")
+                        }
+                    }
+                    Divider()
+                    Button("管理图床…") { onOpenSettings(.providers) }
+                } label: {
+                    Label(target.name, systemImage: "cloud")
+                        .lineLimit(1).truncationMode(.middle)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.visible)
+                .frame(maxWidth: 194, alignment: .trailing)
+                .help("切换图床，当前为\(target.name)")
+                .disabled(app.isUploading)
+                .accessibilityLabel("切换图床，当前为\(target.name)")
             }
-            .buttonStyle(panelActionStyle)
-            .keyboardShortcut(",", modifiers: .command)
-            .help("打开PicWing设置（⌘,）")
+            Button { onOpenSettings(nil) } label: {
+                Image(systemName: "gearshape").font(.system(size: 17)).frame(width: 28, height: 30)
+            }
+            .buttonStyle(.plain).foregroundStyle(PicWingTheme.muted)
+            .accessibilityLabel("设置").help("设置").keyboardShortcut(",", modifiers: .command)
         }
     }
 
-    private var uploadCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("上传图片")
-                        .font(.system(size: 24, weight: .bold))
-                        .accessibilityAddTraits(.isHeader)
-                    Text(uploadHint)
-                        .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.82))
-                        .fixedSize(horizontal: false, vertical: true)
+    private var uploadArea: some View {
+        ZStack {
+            PicWingTheme.uploadGradient
+            if !app.configurationLoaded {
+                VStack(spacing: 10) {
+                    Text("配置文件无法读取，已暂停上传").font(.headline)
+                    Button("查看恢复说明") { onOpenSettings(.general) }.buttonStyle(.plain).underline()
                 }
-                Spacer(minLength: 4)
-                clipboardTile
-            }
-
-            if appState.isUploading {
-                uploadProgress
-            } else if activeProvider == nil {
-                Button {
-                    onOpenSettings(.providers)
-                } label: {
-                    Label("配置图床", systemImage: "plus")
+            } else if app.isUploading {
+                progress
+            } else if target == nil {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text("先连接一个图床").font(.system(size: 18, weight: .semibold))
+                        Text("支持Cloudflare R2、S3与GitHub").font(.callout).opacity(0.86)
+                    }
+                    Spacer(minLength: 0)
+                    Button("添加图床") { onOpenSettings(.providers) }
+                        .buttonStyle(.plain).fontWeight(.semibold)
+                        .foregroundStyle(PicWingTheme.actionBlue)
+                        .padding(.horizontal, 14).padding(.vertical, 9)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 8))
                 }
-                .buttonStyle(UploadActionStyle(primary: true))
+                .padding(.horizontal, 21)
             } else {
-                uploadActions
+                HStack(spacing: 0) {
+                    Button { app.chooseAndUploadFiles() } label: {
+                        UploadTile(title: "选择图片", subtitle: "也可拖入图片上传", symbol: "photo.badge.plus")
+                    }
+                    .buttonStyle(TileButtonStyle())
+                    Rectangle().fill(.white.opacity(0.23)).frame(width: 1, height: 74)
+                    Button { app.uploadPreviewedClipboard() } label: {
+                        UploadTile(title: app.clipboardHasImage ? "上传剪贴板 · \(app.clipboardImageCount)张" : "上传剪贴板",
+                                   subtitle: clipboardCaption, symbol: "doc.on.clipboard",
+                                   preview: app.clipboardPreviewImage)
+                    }
+                    .buttonStyle(TileButtonStyle())
+                    .disabled(!app.clipboardHasImage)
+                    .help(app.clipboardImageNames.first ?? clipboardCaption)
+                    .overlay(alignment: .topTrailing) {
+                        if app.clipboardImageCount > 1 {
+                            Button { showClipboardFiles = true } label: {
+                                Image(systemName: "list.bullet").font(.system(size: 13, weight: .medium))
+                                    .frame(width: 30, height: 28)
+                                    .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 7))
+                            }
+                            .buttonStyle(.plain).padding(8)
+                            .accessibilityLabel("查看剪贴板中全部\(app.clipboardImageCount)张图片")
+                            .help("查看上传清单")
+                            .popover(isPresented: $showClipboardFiles) {
+                                ClipboardList().environmentObject(app)
+                            }
+                        }
+                    }
+                }
             }
         }
         .foregroundStyle(.white)
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(PicWingTheme.uploadGradient, in: RoundedRectangle(cornerRadius: 17))
+        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
     }
 
-    private var uploadHint: String {
-        if appState.isUploading { return "可在本批明细中查看每张图片的状态。" }
-        if activeProvider == nil { return "添加图床后，即可上传图片并复制链接。" }
-        if appState.clipboardHasImage { return "剪贴板图片已就绪" }
-        return "拖入图片，或从本机选择文件。"
+    private var clipboardCaption: String {
+        if app.isLoadingClipboardPreview { return "正在读取…" }
+        if app.clipboardHasImage {
+            if app.clipboardImageCount > 1 { return "将上传全部图片" }
+            return app.clipboardImageNames.first ?? "剪贴板图片"
+        }
+        return app.configuration.globalHotKeyEnabled ? "暂无图片  ·  ⇧⌘U" : "剪贴板暂无图片"
     }
 
-    private var clipboardTile: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 12)
-                .fill(.white.opacity(0.10))
-            if let preview = appState.clipboardPreviewImage {
-                Image(nsImage: preview)
-                    .resizable()
-                    .scaledToFit()
-                    .padding(4)
-            } else {
-                Image(systemName: "photo.on.rectangle.angled")
-                    .font(.system(size: 26, weight: .light))
-                    .foregroundStyle(.white.opacity(0.85))
-            }
-        }
-        .frame(width: 56, height: 56)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(.white.opacity(0.18))
-        }
-        .accessibilityHidden(true)
-    }
-
-    private var uploadActions: some View {
-        HStack(spacing: 8) {
-            if appState.clipboardHasImage {
-                clipboardButton(primary: true)
-                fileButton(primary: false)
-            } else {
-                fileButton(primary: true)
-                clipboardButton(primary: false)
-            }
-        }
-    }
-
-    private var markdownCard: some View {
-        VStack(spacing: 0) {
-            Button {
-                appState.chooseAndConvertMarkdown()
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "doc.text.image")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(PicWingTheme.accent)
-                        .frame(width: 34, height: 34)
-                        .background(PicWingTheme.insetFill, in: RoundedRectangle(cornerRadius: 9))
-                        .accessibilityHidden(true)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Markdown图片转换")
-                            .font(.system(size: 13, weight: .semibold))
-                        Text("上传文档里的图片，另存副本")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer(minLength: 8)
-
-                    HStack(spacing: 5) {
-                        Text("选择文档…")
-                            .font(.system(size: 12, weight: .semibold))
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 8, weight: .semibold))
-                            .accessibilityHidden(true)
-                    }
-                    .foregroundStyle(PicWingTheme.accent)
-                    .fixedSize()
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Markdown图片转换，选择文档")
-            .accessibilityHint("上传文档里的图片，在原目录另存副本")
-            .onHover { isMarkdownEntryHovered = $0 }
-
-            if let conversion = appState.markdownConversionResult {
-                Divider().padding(.horizontal, 12)
-                markdownResultRow(conversion)
-            }
-        }
-        .background(PicWingTheme.surfaceFill, in: RoundedRectangle(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(isMarkdownEntryHovered ? PicWingTheme.accent.opacity(0.38) : PicWingTheme.hairline)
-                .allowsHitTesting(false)
-        }
-    }
-
-    private func markdownResultRow(_ conversion: MarkdownConversionResult) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: conversion.pending == 0 ? "checkmark.circle.fill" : "exclamationmark.triangle")
-                .foregroundStyle(conversion.pending == 0 ? Color.green : Color.orange)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(conversion.fileURL.lastPathComponent)
-                    .fontWeight(.semibold)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                if let summary = appState.uploadSummary {
-                    Text(summary)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 4)
-            Button("在Finder中显示") {
-                NSWorkspace.shared.activateFileViewerSelecting([conversion.fileURL])
-            }
-            .buttonStyle(ActionButtonStyle())
-        }
-        .font(.system(size: 12))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-    }
-
-    private func clipboardButton(primary: Bool) -> some View {
-        Button {
-            appState.uploadClipboard()
-        } label: {
-            Label("上传剪贴板", systemImage: "clipboard")
-        }
-        .buttonStyle(UploadActionStyle(primary: primary))
-        .help(appState.configuration.globalHotKeyEnabled ? "上传剪贴板图片（⌘⇧U）" : "上传剪贴板图片")
-    }
-
-    private func fileButton(primary: Bool) -> some View {
-        Button {
-            appState.chooseAndUploadFiles()
-        } label: {
-            Label("选择图片", systemImage: "folder")
-        }
-        .buttonStyle(UploadActionStyle(primary: primary))
-    }
-
-    private var uploadProgress: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 10) {
-                if let progress = appState.uploadProgress {
-                    VStack(alignment: .leading, spacing: 3) {
-                        if let item = progress.currentItem {
-                            Text(item.state.title)
-                            Text(item.filename)
-                                .foregroundStyle(.white.opacity(0.85))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                                .help(item.filename)
-                        } else {
-                            Text("正在保存上传记录…")
-                        }
-                    }
-                    Text("\(progress.completed)/\(progress.total)")
-                        .monospacedDigit()
-                        .fixedSize()
-                } else {
-                    Text("正在准备上传…")
-                }
-                Spacer(minLength: 0)
-                if appState.canCancelUpload {
-                    Button("取消") { appState.cancelManualUpload() }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("取消上传")
-                }
-            }
-            .font(.system(size: 12, weight: .medium))
-
-            if let progress = appState.uploadProgress, progress.total > 1 {
-                ProgressView(value: Double(progress.completed), total: Double(progress.total))
-                    .accessibilityLabel("批量上传进度")
-            } else {
-                ProgressView()
-                    .accessibilityLabel("正在上传")
-            }
-        }
-        .tint(.white)
-    }
-
-    private var quickSettings: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("上传到")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                if activeProvider != nil {
-                    providerMenu
-                } else {
-                    Text("尚未配置图床")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .frame(height: 27, alignment: .leading)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text("复制格式")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                SlidingFormatSwitcher(selection: $appState.configuration.outputFormat)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(PicWingTheme.surfaceFill, in: RoundedRectangle(cornerRadius: 12))
-        .overlay {
-            RoundedRectangle(cornerRadius: 12).strokeBorder(PicWingTheme.hairline)
-        }
-    }
-
-    private var providerMenu: some View {
-        Menu {
-            ForEach(appState.configuration.providers) { provider in
-                Button {
-                    appState.setActiveProvider(id: provider.id)
-                } label: {
-                    if activeProvider?.id == provider.id {
-                        Label(provider.name, systemImage: "checkmark")
-                    } else {
-                        Text(provider.name)
-                    }
-                }
-            }
-            Divider()
-            Button("管理图床…") { onOpenSettings(.providers) }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: activeProvider?.kind == .github ? "chevron.left.forwardslash.chevron.right" : "cloud")
-                    .foregroundStyle(PicWingTheme.accent)
-                Text(activeProvider?.name ?? "选择图床")
-                    .lineLimit(1)
-            }
-            .font(.system(size: 12, weight: .semibold))
-            .frame(height: 27, alignment: .leading)
-        }
-        .menuStyle(.borderlessButton)
-        .accessibilityLabel("上传到")
-        .accessibilityValue(activeProvider?.name ?? "")
-    }
-
-    @ViewBuilder
-    private var uploadFeedback: some View {
-        if appState.markdownConversionResult == nil || appState.isUploading {
-            if let toast = appState.toast {
-                feedbackRow(message: toast.message, icon: toastIcon(toast.kind), color: toastColor(toast.kind), canDismiss: true)
-            } else if let summary = appState.uploadSummary, !appState.isUploading {
-                feedbackRow(message: summary, icon: "exclamationmark.circle", color: .orange, canDismiss: false)
-            } else if appState.canRetryUpload {
-                Button("重试 \(appState.retryUploadCount) 张") { appState.retryFailedUploads() }
-                    .controlSize(.small)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var batchDetails: some View {
-        if !appState.uploadItems.isEmpty {
-            DisclosureGroup("本批明细 · \(appState.uploadItems.count) 张", isExpanded: $showsUploadItems) {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 7) {
-                        ForEach(appState.uploadItems) { item in
-                            VStack(alignment: .leading, spacing: 2) {
-                                HStack {
-                                    Text(item.filename).lineLimit(1).truncationMode(.middle).help(item.filename)
-                                    Spacer(minLength: 8)
-                                    Text(item.state.title).foregroundStyle(.secondary).fixedSize()
-                                }
-                                if let detail = item.state.detail {
-                                    Text(detail)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(2)
-                                        .help(detail)
-                                }
-                            }
-                            .accessibilityElement(children: .combine)
-                        }
-                    }
-                    .padding(.vertical, 6)
-                }
-                .frame(height: min(CGFloat(appState.uploadItems.count) * 42, 96))
-            }
-            .disclosureGroupStyle(ExpandableRowStyle())
-            .font(.system(size: 12))
-            .padding(9)
-            .background(PicWingTheme.surfaceFill, in: RoundedRectangle(cornerRadius: 9))
-        }
-    }
-
-    private func feedbackRow(message: String, icon: String, color: Color, canDismiss: Bool) -> some View {
-        HStack(alignment: .center, spacing: 8) {
-            Image(systemName: icon)
-                .foregroundStyle(color)
-                .accessibilityHidden(true)
-            Text(message)
-                .font(.system(size: 12))
-                .lineLimit(2)
-                .help(message)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if appState.canRetryUpload {
-                Button("重试 \(appState.retryUploadCount) 张") { appState.retryFailedUploads() }
-                    .controlSize(.small)
-            }
-            if canDismiss {
-                Button {
-                    appState.dismissToast()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.caption.weight(.semibold))
-                        .frame(width: 20, height: 20)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("关闭提示")
-            }
-        }
-        .padding(8)
-        .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 9))
-    }
-
-    private func toastIcon(_ kind: ToastBanner.Kind) -> String {
-        switch kind {
-        case .success: return "checkmark.circle.fill"
-        case .info: return "doc.on.doc.fill"
-        case .error: return "exclamationmark.triangle.fill"
-        }
-    }
-
-    private func toastColor(_ kind: ToastBanner.Kind) -> Color {
-        switch kind {
-        case .success: return .green
-        case .info: return PicWingTheme.accent
-        case .error: return .red
-        }
-    }
-
-    private var recentUploads: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text("最近上传")
-                    .font(.system(size: 14, weight: .semibold))
-                    .accessibilityAddTraits(.isHeader)
+    private var progress: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack {
+                Text("\(app.currentBatchSource ?? "图片") → \(app.currentBatchProviderName ?? "")")
+                    .font(.headline).lineLimit(1)
                 Spacer()
-                if !appState.history.isEmpty {
-                    Button {
-                        isGridView.toggle()
-                    } label: {
-                        Image(systemName: isGridView ? "list.bullet" : "square.grid.2x2")
-                            .frame(width: 20, height: 20)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(isGridView ? "切换为列表视图" : "切换为画廊视图")
-                    .help(isGridView ? "切换为列表视图" : "切换为画廊视图")
-
-                    Button {
-                        onOpenSettings(.history)
-                    } label: {
-                        Text("全部历史")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(PicWingTheme.accent)
+                if app.canCancelUpload {
+                    Button("取消任务") { app.cancelManualUpload() }
+                        .buttonStyle(.plain).padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 7))
                 }
             }
-            if appState.history.isEmpty {
-                Label("暂无上传记录", systemImage: "photo.stack")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(PicWingTheme.surfaceFill, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(PicWingTheme.hairline)
-                    }
-            } else {
-                ScrollView {
-                    let column = GridItem(.flexible(), spacing: 8, alignment: .top)
-                    LazyVGrid(columns: Array(repeating: column, count: isGridView ? 2 : 1), spacing: 8) {
-                        ForEach(appState.history.prefix(10)) { record in
-                            PopoverHistoryItem(record: record, isGrid: isGridView)
-                        }
-                    }
-                    .padding(.bottom, 1)
+            let info = app.uploadProgress
+            ProgressView(value: info.map { Double($0.completed) / Double($0.total) }).tint(.white)
+                .progressViewStyle(.linear)
+            HStack {
+                Text(info?.currentItem?.filename ?? "正在处理…").lineLimit(1).truncationMode(.middle)
+                Spacer()
+                if let info { Text("\(info.completed) / \(info.total)").monospacedDigit() }
+            }.font(.callout)
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private var quickActions: some View {
+        HStack(spacing: 6) {
+            Button { app.openMarkdown() } label: {
+                Label(app.markdownSession == nil ? "转换Markdown…" : "查看Markdown任务", systemImage: "doc.richtext")
+                    .font(.system(size: 13, weight: .medium)).lineLimit(1)
+            }
+            .buttonStyle(.plain).foregroundStyle(PicWingTheme.accent)
+            .disabled(app.markdownSession == nil && (app.isUploading || target == nil))
+            Spacer(minLength: 2)
+            SlidingFormatSwitcher(selection: $app.configuration.outputFormat)
+                .disabled(app.isUploading || !app.configurationLoaded).help("复制链接时使用的格式")
+        }
+    }
+
+    private var contentHeader: some View {
+        HStack(spacing: 16) {
+            tab("最近上传", batch: false)
+            if hasBatch { tab("本批 · \(app.uploadItems.count)", batch: true) }
+            Spacer()
+            Button { onOpenSettings(.history) } label: {
+                HStack(spacing: 4) {
+                    Text("全部历史")
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                }
+            }.buttonStyle(.plain).foregroundStyle(PicWingTheme.accent)
+        }
+    }
+
+    private func tab(_ title: String, batch: Bool) -> some View {
+        Button { showsBatch = batch } label: {
+            Text(title).font(.system(size: 14, weight: .semibold)).padding(.vertical, 7)
+                .foregroundStyle(inBatch == batch ? Color.primary : .secondary)
+                .overlay(alignment: .bottom) {
+                    if inBatch == batch { Capsule().fill(PicWingTheme.accent).frame(height: 2) }
+                }
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(inBatch == batch ? .isSelected : [])
+    }
+
+    private var recentList: some View {
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(app.history.prefix(3)) { record in
+                    HistoryItemView(record: record, layout: .compact)
+                    if record.id != app.history.prefix(3).last?.id { Divider().padding(.leading, 65) }
                 }
             }
         }
-        .frame(maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(PicWingTheme.surfaceFill, in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            if app.history.isEmpty {
+                VStack(spacing: 9) {
+                    Image(systemName: "photo.stack").font(.system(size: 25)).foregroundStyle(PicWingTheme.accent)
+                    Text("暂无上传记录").font(.headline)
+                    Text("上传成功后，可在这里再次复制链接。").font(.callout).foregroundStyle(PicWingTheme.muted)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var feedback: some View {
+        if let toast = app.toast {
+            HStack(spacing: 7) {
+                Image(systemName: toast.kind == .error ? "exclamationmark.circle.fill" :
+                        toast.kind == .success ? "checkmark.circle.fill" : "info.circle")
+                Text(toast.message).lineLimit(2).help(toast.message)
+                Spacer(minLength: 0)
+                Button { app.dismissToast() } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.plain).accessibilityLabel("关闭提示")
+            }
+            .font(.callout).foregroundStyle(toast.kind == .error ? Color.red : PicWingTheme.accent)
+            .padding(.top, 9)
+        } else if app.historyWarning != nil || app.configurationWarning != nil {
+            Button("本地保存遇到问题，查看详情") {
+                onOpenSettings(app.configurationWarning == nil ? .history : .general)
+            }.buttonStyle(.link).padding(.top, 9)
+        } else if let label = app.previousRetryLabel {
+            Button(label) { app.restorePreviousBatch() }.buttonStyle(.link).lineLimit(1).padding(.top, 9)
+        }
     }
 
     private var footer: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Button {
-                onOpenSettings(.server)
-            } label: {
-                HStack(spacing: 6) {
-                    StatusDot(color: serverColor, isActive: appState.serverStatus.isRunning)
-                    Text(appState.serverStatus.editorIntegrationLabel)
+        HStack {
+            Button { onOpenSettings(.server) } label: {
+                HStack(spacing: 7) {
+                    StatusDot(color: app.serverStatus.isRunning ? .green : .secondary, isActive: app.serverStatus.isRunning)
+                    Text(app.serverStatus.editorIntegrationLabel)
                 }
-            }
-            .buttonStyle(ActionButtonStyle(emphasis: .quiet))
-            .accessibilityLabel("编辑器接入")
-            .accessibilityValue(appState.serverStatus.editorIntegrationLabel)
-            .help("打开本地服务设置")
-
+            }.buttonStyle(.plain)
             Spacer()
-
-            Button {
-                NSApplication.shared.terminate(nil)
-            } label: {
-                Label("退出", systemImage: "rectangle.portrait.and.arrow.right")
-            }
-            .buttonStyle(panelActionStyle)
-            .keyboardShortcut("q", modifiers: .command)
-            .help("退出PicWing（⌘Q）")
-        }
-        .padding(.top, 6)
-        .overlay(alignment: .top) {
-            Rectangle().fill(PicWingTheme.hairline).frame(height: 1)
-        }
+            Button { NSApplication.shared.terminate(nil) } label: { Label("退出", systemImage: "power") }
+                .buttonStyle(.plain).keyboardShortcut("q", modifiers: .command)
+        }.font(.callout).foregroundStyle(PicWingTheme.muted)
     }
 
-    private var serverColor: Color {
-        switch appState.serverStatus {
-        case .running: return .green
-        case .starting: return .orange
-        case .stopped: return .secondary
-        case .failed: return .red
-        }
-    }
-
-    private var dropOverlay: some View {
-        VStack(spacing: 10) {
-            Image(systemName: activeProvider == nil ? "cloud" : "arrow.down.to.line")
-                .font(.system(size: 33, weight: .medium))
-            Text(activeProvider == nil ? "上传前请先配置图床" : "松开以上传图片")
-                .font(.headline)
-        }
-        .foregroundStyle(PicWingTheme.accent)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(PicWingTheme.accent, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
-        }
-        .padding(12)
-    }
-
-    private func handleDrop(providers: [NSItemProvider]) -> Bool {
-        let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
-        guard !fileProviders.isEmpty, !appState.isUploading else { return false }
-
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        guard app.acceptsNewUpload() else { return false }
+        guard let target else { onOpenSettings(.providers); return false }
+        guard providers.count <= 100 else { app.notifyFailure(AppStateError.tooManyImages); return false }
         Task {
             var urls: [URL] = []
-            for provider in fileProviders {
-                if let url = await loadFileURL(from: provider) { urls.append(url) }
+            for provider in providers {
+                let url: URL? = await withCheckedContinuation { continuation in
+                    provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                        if let data = item as? Data {
+                            continuation.resume(returning: URL(dataRepresentation: data, relativeTo: nil))
+                        } else {
+                            continuation.resume(returning: item as? URL)
+                        }
+                    }
+                }
+                guard let url, url.isFileURL, UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) == true else {
+                    app.notifyFailure(AppStateError.invalidFilePath)
+                    return
+                }
+                urls.append(url)
             }
-            if !urls.isEmpty { appState.uploadFiles(urls) }
+            app.uploadFiles(urls, intendedTarget: target)
         }
         return true
     }
-
-    private func loadFileURL(from provider: NSItemProvider) async -> URL? {
-        await withCheckedContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                if let data = item as? Data {
-                    continuation.resume(returning: URL(dataRepresentation: data, relativeTo: nil))
-                } else {
-                    continuation.resume(returning: item as? URL)
-                }
-            }
-        }
-    }
 }
 
-private struct UploadActionStyle: ButtonStyle {
-    let primary: Bool
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .semibold))
-            .lineLimit(1)
-            .foregroundStyle(primary ? Color(red: 0.08, green: 0.20, blue: 0.43) : .white)
-            .frame(maxWidth: .infinity)
-            .frame(height: 34)
-            .background(primary ? .white : .white.opacity(0.13), in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(RoundedRectangle(cornerRadius: 8))
-            .opacity(configuration.isPressed ? 0.82 : 1)
-    }
-}
-
-private struct PopoverHistoryItem: View {
-    @EnvironmentObject private var appState: AppState
-    let record: UploadRecord
-    let isGrid: Bool
-
-    private var isVerified: Bool { record.linkWarning == nil }
+private struct UploadTile: View {
+    let title: String
+    let subtitle: String
+    let symbol: String
+    var preview: NSImage?
 
     var body: some View {
-        Group {
-            if isGrid {
-                VStack(spacing: 0) {
-                    thumbnailButton
-                        .frame(height: 74)
-                    metadata
-                        .padding(8)
+        VStack(spacing: 5) {
+            Group {
+                if let preview {
+                    Image(nsImage: preview).resizable().scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                } else {
+                    Image(systemName: symbol).font(.system(size: 25, weight: .medium))
                 }
-            } else {
-                HStack(spacing: 9) {
-                    thumbnailButton
-                        .frame(width: 42, height: 36)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                    metadata
-                }
-                .padding(6)
-            }
+            }.frame(height: 32).padding(.bottom, 2).accessibilityHidden(true)
+            Text(title).font(.system(size: 15, weight: .semibold))
+            Text(subtitle).font(.system(size: 12, weight: .regular)).lineLimit(1).truncationMode(.middle).opacity(0.86)
         }
-        .background(PicWingTheme.surfaceFill, in: RoundedRectangle(cornerRadius: 10))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10).strokeBorder(PicWingTheme.hairline)
-        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+    }
+}
+
+private struct TileButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Face(configuration: configuration)
     }
 
-    private var thumbnailButton: some View {
-        Button {
-            if isVerified {
-                appState.copyFormattedOutput(for: record, format: appState.configuration.outputFormat)
-            } else {
-                appState.recheckHistoryLink(record)
-            }
-        } label: {
-            ZStack {
-                PicWingTheme.insetFill
-                if let data = record.localThumbnailData, let image = NSImage(data: data) {
-                    Image(nsImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .padding(4)
-                } else {
-                    Image(systemName: "photo")
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(appState.checkingHistoryLinks.contains(record.id))
-        .accessibilityLabel(isVerified ? "复制 \(record.filename) 的链接" : "重新检查 \(record.filename) 的链接")
-    }
+    private struct Face: View {
+        let configuration: ButtonStyle.Configuration
+        @Environment(\.isEnabled) private var enabled
+        @State private var hovering = false
 
-    private var metadata: some View {
-        HStack(spacing: 5) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(record.filename)
-                    .font(.system(size: 11, weight: .semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(record.filename)
-                if isVerified {
-                    Text("\(record.providerName) · \(PicWingFormatting.relativeDate(record.timestamp))")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                } else {
-                    Label("链接待检查", systemImage: "exclamationmark.triangle")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                        .help(record.linkWarning ?? "")
-                }
-            }
-            Spacer(minLength: 0)
-            Menu {
-                if isVerified {
-                    ForEach(OutputFormat.allCases) { format in
-                        Button("复制为 \(format.displayName)") {
-                            appState.copyFormattedOutput(for: record, format: format)
-                        }
+        var body: some View {
+            configuration.label
+                .opacity(enabled ? 1 : 0.76)
+                .background(.white.opacity(enabled && hovering ? configuration.isPressed ? 0.19 : 0.09 : 0))
+                .onHover { hovering = $0 }
+        }
+    }
+}
+
+private struct ClipboardList: View {
+    @EnvironmentObject private var app: AppState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("将上传以下\(app.clipboardImageCount)张图片").font(.headline)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(app.clipboardPreviewInputs) { input in
+                        Label(input.filename, systemImage: "photo").lineLimit(2)
+                            .truncationMode(.middle).help(input.filename)
                     }
-                } else {
-                    Button("重新检查链接") { appState.recheckHistoryLink(record) }
                 }
-                Divider()
-                Button("在浏览器中打开") { NSWorkspace.shared.open(record.remoteURL) }
-                Button("删除本地记录", role: .destructive) { appState.deleteRecord(record) }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(width: 22, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .accessibilityLabel("\(record.filename)的更多操作")
+            }.frame(height: min(230, CGFloat(app.clipboardImageCount) * 34))
+            Text("如需挑选其中几张，请使用「选择图片」。")
+                .font(.callout).foregroundStyle(PicWingTheme.muted)
         }
+        .foregroundStyle(.primary).frame(width: 280).padding(16)
     }
 }

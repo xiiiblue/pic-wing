@@ -3,12 +3,7 @@ import SwiftUI
 
 struct GeneralSettingsView: View {
     @EnvironmentObject private var appState: AppState
-
-    private var appVersion: String {
-        let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.3.0"
-        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "3"
-        return "v\(short) (\(build))"
-    }
+    @ObservedObject private var notifications = NotificationService.shared
 
     var body: some View {
         ScrollView {
@@ -20,9 +15,9 @@ struct GeneralSettingsView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("登录 macOS 时自动启动")
                                 .font(.callout.weight(.medium))
-                            Text("开机后自动常驻菜单栏并监听本地上传服务")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Text("登录后在菜单栏运行，编辑器接入遵循本地服务设置。")
+                                .font(.callout)
+                                .foregroundStyle(PicWingTheme.muted)
                         }
                         Spacer()
                         Toggle("登录 macOS 时自动启动", isOn: launchAtLoginBinding)
@@ -30,10 +25,13 @@ struct GeneralSettingsView: View {
                             .toggleStyle(.switch)
                     }
 
+                    if let error = appState.launchError {
+                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                    }
                     if Bundle.main.bundleIdentifier == nil {
                         Label("当前未从 .app Bundle 运行，开机自启与系统通知可能受 macOS 限制。", systemImage: "info.circle")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.callout)
+                            .foregroundStyle(PicWingTheme.muted)
                     }
 
                     Divider()
@@ -43,8 +41,8 @@ struct GeneralSettingsView: View {
                             Text("全局快捷键上传剪贴板")
                                 .font(.callout.weight(.medium))
                             Text("在任意应用中截图后一键上传并复制链接")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(.callout)
+                                .foregroundStyle(PicWingTheme.muted)
                         }
                         Spacer()
                         KeycapBadge(keys: ["⌘", "⇧", "U"])
@@ -54,11 +52,17 @@ struct GeneralSettingsView: View {
                             .toggleStyle(.switch)
                     }
 
-                    if let error = appState.lastErrorMessage {
+                    if let error = appState.hotKeyError {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption)
+                            .font(.callout)
                             .foregroundStyle(.red)
                     }
+                    Divider()
+                    VStack(alignment: .leading, spacing: 4) {
+                        Label("系统通知", systemImage: "bell").fontWeight(.medium)
+                        Text(notifications.status).font(.callout).foregroundStyle(PicWingTheme.muted)
+                    }
+                    .task { _ = await notifications.refresh() }
                 }
 
                 SettingsCard("数据与密钥安全") {
@@ -67,8 +71,8 @@ struct GeneralSettingsView: View {
                             Text("本地数据目录")
                                 .font(.callout.weight(.medium))
                             Text(appState.dataDirectoryURL.path)
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(.secondary)
+                                .font(.system(size: 12, design: .monospaced))
+                                .foregroundStyle(PicWingTheme.muted)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
@@ -84,11 +88,11 @@ struct GeneralSettingsView: View {
                     HStack(alignment: .top, spacing: 12) {
                         SidebarIconBadge(systemImage: "lock.shield.fill", color: .green, size: 30)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("零明文密钥存储")
+                            Text("访问密钥保存在钥匙串")
                                 .font(.callout.weight(.semibold))
-                            Text("Secret Access Key 与 GitHub Token 仅加密保存在 macOS 钥匙串（service: com.picwing.credentials），绝不写入 JSON 配置文件或日志。")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                            Text("配置文件只保存密钥的账户名。上传历史和缩略图保存在本地数据目录。")
+                                .font(.callout)
+                                .foregroundStyle(PicWingTheme.muted)
                         }
                     }
                 }
@@ -100,16 +104,16 @@ struct GeneralSettingsView: View {
                             HStack(spacing: 8) {
                                 Text("PicWing")
                                     .font(.system(size: 16, weight: .bold))
-                                Text(appVersion)
-                                    .font(.system(size: 11, weight: .medium, design: .rounded))
-                                    .foregroundStyle(.secondary)
+                                Text(AppVersion.full)
+                                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                                    .foregroundStyle(PicWingTheme.muted)
                                     .padding(.horizontal, 7)
                                     .padding(.vertical, 2)
                                     .background(Capsule().fill(Color.primary.opacity(0.06)))
                             }
                             Text("使用SwiftUI和AppKit构建的macOS菜单栏图床上传工具。")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(.callout)
+                                .foregroundStyle(PicWingTheme.muted)
                         }
                         Spacer()
                     }

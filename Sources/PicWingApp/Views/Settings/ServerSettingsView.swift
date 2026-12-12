@@ -5,6 +5,7 @@ struct ServerSettingsView: View {
     @EnvironmentObject private var appState: AppState
     @FocusState private var isPortFocused: Bool
 
+    @State private var portDraft = ""
     @State private var isCheckingHealth = false
     @State private var healthResultMessage: String?
     @State private var healthResultOK: Bool?
@@ -25,6 +26,8 @@ struct ServerSettingsView: View {
             .frame(maxWidth: 680, alignment: .leading)
             .padding(28)
         }
+        .onAppear { portDraft = String(appState.configuration.serverPort) }
+        .onChange(of: appState.configuration.serverPort) { _, value in portDraft = String(value) }
         .onChange(of: appState.serverStatus) { _, _ in resetResults() }
         .onChange(of: appState.configuration.activeProvider) { _, _ in resetResults() }
         .onDisappear { uploadTestTask?.cancel() }
@@ -45,10 +48,10 @@ struct ServerSettingsView: View {
                         .font(.system(size: 14.5, weight: .semibold))
                     Text(appState.serverStatusMessage)
                         .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(PicWingTheme.muted)
                     Text(appState.localUploadReadiness)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.callout)
+                        .foregroundStyle(PicWingTheme.muted)
                 }
 
                 Spacer()
@@ -64,7 +67,7 @@ struct ServerSettingsView: View {
                 Text("监听端口")
                     .font(.callout.weight(.semibold))
                 Spacer(minLength: 0)
-                TextField("36677", value: portBinding, format: .number.grouping(.never))
+                TextField("36677", text: $portDraft)
                     .accessibilityLabel("监听端口")
                     .textFieldStyle(.plain)
                     .font(.system(size: 12, design: .monospaced))
@@ -78,21 +81,27 @@ struct ServerSettingsView: View {
                             .strokeBorder(isPortFocused ? PicWingTheme.accent : PicWingTheme.hairline)
                             .allowsHitTesting(false)
                     }
-                    .onSubmit {
-                        appState.restartServer()
-                    }
-                Button("应用并重启") {
-                    appState.restartServer()
-                }
-                .buttonStyle(ActionButtonStyle(minimumWidth: 92))
+                    .onSubmit { applyPort() }
+                Button("应用端口") { applyPort() }
+                    .buttonStyle(ActionButtonStyle(minimumWidth: 92))
+                    .disabled(!canApplyPort)
             }
-
+            if validPort == nil {
+                Label("请输入1到65535之间的整数。当前设置未更改。", systemImage: "exclamationmark.circle")
+                    .foregroundStyle(.red)
+            } else if let error = appState.serverError {
+                Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
+            }
             Divider()
+            Toggle("兼容PicGo空列表上传剪贴板", isOn: $appState.configuration.serverTreatsEmptyListAsClipboard)
+                .onChange(of: appState.configuration.serverTreatsEmptyListAsClipboard) { _, _ in appState.applyServerPolicy() }
+            Text("关闭后，空文件列表返回错误。带令牌的空请求体仍可上传剪贴板。")
+                .font(.callout).foregroundStyle(PicWingTheme.muted)
 
             Toggle("允许旧版 PicGo 客户端免令牌上传文件", isOn: legacyClientsBinding)
             Text("启用后，本机程序可以调用图床上传本地文件。剪贴板上传始终需要令牌。")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.callout)
+                .foregroundStyle(PicWingTheme.muted)
         }
     }
 
@@ -102,7 +111,7 @@ struct ServerSettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("本地连通").font(.callout.weight(.semibold))
                     Text("检查本地接口是否能响应。")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(PicWingTheme.muted)
                 }
                 Spacer()
                 Button(isCheckingHealth ? "检查中…" : "检查连接") { checkHealth() }
@@ -119,7 +128,7 @@ struct ServerSettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("图片上传").font(.callout.weight(.semibold))
                     Text("通过本地接口向当前图床写入测试图，再检查公开链接。")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(PicWingTheme.muted)
                 }
                 Spacer()
                 Button(uploadTestTask == nil ? "测试上传" : "测试中…") { testUpload() }
@@ -153,8 +162,8 @@ struct ServerSettingsView: View {
             }
             HStack {
                 Text("令牌保存在钥匙串。脚本可从环境变量读取，并通过 X-PicGo-Secret 请求头发送。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.callout)
+                    .foregroundStyle(PicWingTheme.muted)
                 Spacer()
                 Button("复制令牌") { appState.copyLocalUploadToken() }
                     .buttonStyle(ActionButtonStyle(minimumWidth: 92))
@@ -171,8 +180,8 @@ struct ServerSettingsView: View {
                     Text("Typora")
                         .font(.callout.weight(.semibold))
                     Text("在「偏好设置 → 图像」选择 PicGo.app。若客户端无法设置请求头，启用上方的旧版兼容选项，再验证图片上传。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.callout)
+                        .foregroundStyle(PicWingTheme.muted)
                 }
             }
 
@@ -184,8 +193,8 @@ struct ServerSettingsView: View {
                     Text("Obsidian（Image auto upload 插件）")
                         .font(.callout.weight(.semibold))
                     Text("在插件设置中选择 PicGo Server 模式，填入上方地址。插件若无法设置令牌请求头，需要启用旧版兼容选项。")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.callout)
+                        .foregroundStyle(PicWingTheme.muted)
                 }
             }
         }
@@ -217,19 +226,27 @@ struct ServerSettingsView: View {
             set: {
                 appState.configuration.serverAllowsLegacyClients = $0
                 healthResultMessage = nil
-                appState.restartServer()
+                appState.applyServerPolicy()
             }
         )
     }
 
-    private var portBinding: Binding<Int> {
-        Binding(
-            get: { appState.configuration.serverPort },
-            set: {
-                appState.configuration.serverPort = $0
-                healthResultMessage = nil
-            }
-        )
+    private var validPort: Int? {
+        guard portDraft.allSatisfy({ $0.isASCII && $0.isNumber }),
+              let value = Int(portDraft), AppConfiguration.isValidServerPort(value) else { return nil }
+        return value
+    }
+
+    private var canApplyPort: Bool {
+        guard let validPort else { return false }
+        return validPort != appState.configuration.serverPort ||
+            (appState.configuration.serverEnabled && !appState.serverStatus.isRunning)
+    }
+
+    private func applyPort() {
+        guard canApplyPort, let validPort else { return }
+        isPortFocused = false
+        appState.restartServer(port: validPort)
     }
 
     private func checkHealth() {

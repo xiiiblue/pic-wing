@@ -44,6 +44,14 @@ public enum StorageProviderError: Error, LocalizedError, Equatable {
 
 public protocol HTTPClient: Sendable {
     func data(for request: URLRequest) async throws -> (Data, URLResponse)
+    func prefix(for request: URLRequest, maximumBytes: Int) async throws -> (Data, URLResponse)
+}
+
+public extension HTTPClient {
+    func prefix(for request: URLRequest, maximumBytes: Int) async throws -> (Data, URLResponse) {
+        let (data, response) = try await data(for: request)
+        return (data.prefix(maximumBytes), response)
+    }
 }
 
 public struct URLSessionHTTPClient: HTTPClient {
@@ -57,14 +65,41 @@ public struct URLSessionHTTPClient: HTTPClient {
         try await session.data(for: request)
     }
 
+    public func prefix(for request: URLRequest, maximumBytes: Int) async throws -> (Data, URLResponse) {
+        let (bytes, response) = try await session.bytes(for: request)
+        defer { bytes.task.cancel() }
+        var prefix = Data()
+        for try await byte in bytes.prefix(maximumBytes) { prefix.append(byte) }
+        return (prefix, response)
+    }
+
     static let anonymous = URLSessionHTTPClient(session: {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpShouldSetCookies = false
         configuration.httpCookieStorage = nil
         configuration.urlCredentialStorage = nil
         configuration.urlCache = nil
-        return URLSession(configuration: configuration)
+        configuration.timeoutIntervalForResource = 8
+        return URLSession(configuration: configuration, delegate: PublicRedirectPolicy(), delegateQueue: nil)
     }())
+}
+
+final class PublicRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        guard let target = request.url, Self.allows(from: response.url, to: target) else {
+            completionHandler(nil)
+            return
+        }
+        var redirected = request
+        redirected.httpMethod = task.originalRequest?.httpMethod
+        completionHandler(redirected)
+    }
+
+    static func allows(from source: URL?, to target: URL) -> Bool {
+        PublicImageURLValidator.isAnonymousURL(target) &&
+            (source?.scheme?.lowercased() != "https" || target.scheme?.lowercased() == "https")
+    }
 }
 
 public enum PublicImageURLValidator {
@@ -72,18 +107,37 @@ public enum PublicImageURLValidator {
         try await validate(url, client: URLSessionHTTPClient.anonymous)
     }
 
+    static func isAnonymousURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased() else { return false }
+        return ["http", "https"].contains(scheme) && url.host?.isEmpty == false && url.user == nil && url.password == nil
+    }
+
     static func validate(_ url: URL, client: any HTTPClient) async throws {
-        guard let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
-              url.host != nil, url.user == nil, url.password == nil else {
-            throw StorageProviderError.unreadableImageURL
-        }
+        guard isAnonymousURL(url) else { throw StorageProviderError.unreadableImageURL }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
         request.httpMethod = "HEAD"
         request.httpShouldHandleCookies = false
         let (data, response) = try await client.data(for: request)
-        try HTTPResponseValidator.validate(response, data: data)
-        guard let mimeType = response.mimeType?.lowercased(),
-              mimeType.hasPrefix("image/") || mimeType == "application/octet-stream" else {
+        let status = (response as? HTTPURLResponse)?.statusCode
+        guard status != 204, status != 205 else { throw StorageProviderError.unreadableImageURL }
+        if status != 405 && status != 501 {
+            try HTTPResponseValidator.validate(response, data: data)
+            if let mime = response.mimeType?.lowercased(), mime != "application/octet-stream" {
+                guard mime.hasPrefix("image/") else { throw StorageProviderError.unreadableImageURL }
+                return
+            }
+        }
+
+        // 部分CDN拒绝HEAD或返回通用类型。即便服务端忽略Range也只读取文件头。
+        try Task.checkCancellation()
+        let length = 16
+        request.httpMethod = "GET"
+        request.setValue("bytes=0-\(length - 1)", forHTTPHeaderField: "Range")
+        let (prefix, getResponse) = try await client.prefix(for: request, maximumBytes: length)
+        try HTTPResponseValidator.validate(getResponse, data: Data())
+        let mime = getResponse.mimeType?.lowercased()
+        guard mime == nil || mime == "application/octet-stream" || mime?.hasPrefix("image/") == true,
+              ImageProcessor.sniffMIMEType(data: prefix) != nil else {
             throw StorageProviderError.unreadableImageURL
         }
     }
@@ -99,5 +153,25 @@ enum HTTPResponseValidator {
                 .replacingOccurrences(of: "\n", with: " ") ?? ""
             throw StorageProviderError.invalidResponse(statusCode: httpResponse.statusCode, body: body)
         }
+    }
+}
+
+enum PublicImageURLBuilder {
+    static func customURL(domain: String?, objectKey: String) throws -> URL? {
+        guard let domain = domain?.trimmingCharacters(in: .whitespacesAndNewlines), !domain.isEmpty else {
+            return nil
+        }
+        let value = domain.contains("://") ? domain : "https://" + domain
+        guard var components = URLComponents(string: value),
+              let scheme = components.scheme?.lowercased(), ["https", "http"].contains(scheme),
+              components.host?.isEmpty == false, components.user == nil, components.password == nil,
+              components.query == nil, components.fragment == nil else {
+            throw StorageProviderError.invalidConfiguration("公开访问地址应是域名或路径前缀，不能含有凭据、查询参数或片段")
+        }
+        components.percentEncodedPath = S3CompatibleProvider.joinedEncodedPath(components.path + "/" + objectKey)
+        guard let url = components.url else {
+            throw StorageProviderError.invalidConfiguration("公开访问地址无效")
+        }
+        return url
     }
 }

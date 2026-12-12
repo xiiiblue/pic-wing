@@ -4,19 +4,21 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor
-final class StatusBarController: NSObject {
+final class StatusBarController: NSObject, NSPopoverDelegate {
     private let statusItem: NSStatusItem
     private let popover = NSPopover()
     private let appState: AppState
     private weak var statusButton: NSButton?
     private var cancellable: AnyCancellable?
     private var isDragHovering = false
+    private var previewMonitor: Task<Void, Never>?
 
     init(appState: AppState) {
         self.appState = appState
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         super.init()
 
+        popover.delegate = self
         popover.behavior = .transient
         popover.animates = true
         popover.contentSize = PopoverView.panelSize
@@ -52,6 +54,7 @@ final class StatusBarController: NSObject {
             self.isDragHovering = hovering
             self.updateIcon(feedback: appState.statusFeedback, dragHovering: hovering)
         }
+        dragView.acceptsFiles = { !appState.isUploading }
         dragView.onFiles = { urls in
             appState.uploadFiles(urls)
         }
@@ -63,6 +66,12 @@ final class StatusBarController: NSObject {
                 guard let self else { return }
                 self.updateIcon(feedback: feedback, dragHovering: self.isDragHovering)
             }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        previewMonitor?.cancel()
+        previewMonitor = nil
+        appState.discardClipboardPreview()
     }
 
     func closePopover() {
@@ -83,6 +92,14 @@ final class StatusBarController: NSObject {
         guard !popover.isShown, let button = statusButton else { return }
         appState.refreshClipboardPreview()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        previewMonitor?.cancel()
+        previewMonitor = Task { [weak self] in
+            while !Task.isCancelled, self?.popover.isShown == true {
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+                guard self?.popover.isShown == true else { return }
+                self?.appState.refreshClipboardPreview()
+            }
+        }
         popover.contentViewController?.view.window?.makeKey()
         NSApplication.shared.activate(ignoringOtherApps: true)
     }
@@ -90,17 +107,25 @@ final class StatusBarController: NSObject {
     private func showContextMenu() {
         closePopover()
         let menu = NSMenu()
+        menu.autoenablesItems = false
+        if appState.isUploading {
+            menu.addItem(withTitle: "正在处理当前任务…", action: nil, keyEquivalent: "").isEnabled = false
+            menu.addItem(.separator())
+        }
 
         let uploadClipItem = NSMenuItem(title: "上传剪贴板图片", action: #selector(menuUploadClipboard), keyEquivalent: "")
         uploadClipItem.target = self
+        uploadClipItem.isEnabled = !appState.isUploading
         menu.addItem(uploadClipItem)
 
         let uploadFileItem = NSMenuItem(title: "选择文件上传…", action: #selector(menuUploadFiles), keyEquivalent: "")
         uploadFileItem.target = self
+        uploadFileItem.isEnabled = !appState.isUploading
         menu.addItem(uploadFileItem)
 
-        let markdownItem = NSMenuItem(title: "转换Markdown文件…", action: #selector(menuConvertMarkdown), keyEquivalent: "")
+        let markdownItem = NSMenuItem(title: appState.markdownSession == nil ? "转换Markdown文件…" : "查看Markdown任务…", action: #selector(menuConvertMarkdown), keyEquivalent: "")
         markdownItem.target = self
+        markdownItem.isEnabled = !appState.isUploading || appState.markdownSession != nil
         menu.addItem(markdownItem)
 
         menu.addItem(.separator())
@@ -129,7 +154,7 @@ final class StatusBarController: NSObject {
     }
 
     @objc private func menuConvertMarkdown() {
-        appState.chooseAndConvertMarkdown()
+        appState.openMarkdown()
     }
 
     @objc private func menuOpenSettings() {
@@ -142,6 +167,7 @@ final class StatusBarController: NSObject {
 
     private func updateIcon(feedback: StatusBarFeedback, dragHovering: Bool) {
         guard let button = statusButton else { return }
+        button.toolTip = appState.isUploading ? "PicWing正在处理任务，点击查看进度" : "点击打开PicWing，或拖入图片上传"
         let symbolName: String
         let tintColor: NSColor?
 
@@ -175,7 +201,8 @@ final class StatusBarController: NSObject {
 }
 
 final class StatusItemDragView: NSView {
-    var onFiles: (([URL]) -> Void)?
+    var acceptsFiles: (() -> Bool)?
+    var onFiles: (([URL]) -> Bool)?
     var onLeftClick: (() -> Void)?
     var onRightClick: (() -> Void)?
     var onDragHoverChanged: ((Bool) -> Void)?
@@ -191,7 +218,7 @@ final class StatusItemDragView: NSView {
     }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        let valid = !fileURLs(from: sender).isEmpty
+        let valid = acceptsFiles?() == true && !fileURLs(from: sender).isEmpty
         if valid {
             onDragHoverChanged?(true)
         }
@@ -199,7 +226,7 @@ final class StatusItemDragView: NSView {
     }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        fileURLs(from: sender).isEmpty ? [] : .copy
+        acceptsFiles?() == true && !fileURLs(from: sender).isEmpty ? .copy : []
     }
 
     override func draggingExited(_ sender: NSDraggingInfo?) {
@@ -214,8 +241,7 @@ final class StatusItemDragView: NSView {
         onDragHoverChanged?(false)
         let urls = fileURLs(from: sender)
         guard !urls.isEmpty else { return false }
-        onFiles?(urls)
-        return true
+        return onFiles?(urls) ?? false
     }
 
     override func mouseDown(with event: NSEvent) {

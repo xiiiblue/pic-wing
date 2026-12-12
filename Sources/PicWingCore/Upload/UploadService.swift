@@ -7,6 +7,7 @@ public struct UploadOptions: Sendable, Equatable {
     public var compressionQuality: Double
     public var imageOutputFormat: ImageOutputFormat
     public var outputFormat: OutputFormat
+    public var stripLocationMetadata: Bool
 
     public init(
         namingTemplate: String = "{year}/{month}/{timestamp}-{uuid}.{ext}",
@@ -14,7 +15,8 @@ public struct UploadOptions: Sendable, Equatable {
         compressionEnabled: Bool = false,
         compressionQuality: Double = 0.82,
         imageOutputFormat: ImageOutputFormat = .original,
-        outputFormat: OutputFormat = .markdown
+        outputFormat: OutputFormat = .markdown,
+        stripLocationMetadata: Bool = true
     ) {
         self.namingTemplate = namingTemplate
         self.maximumWidth = maximumWidth
@@ -22,6 +24,7 @@ public struct UploadOptions: Sendable, Equatable {
         self.compressionQuality = compressionQuality
         self.imageOutputFormat = imageOutputFormat
         self.outputFormat = outputFormat
+        self.stripLocationMetadata = stripLocationMetadata
     }
 
     public init(configuration: AppConfiguration) {
@@ -31,7 +34,8 @@ public struct UploadOptions: Sendable, Equatable {
             compressionEnabled: configuration.compressionEnabled,
             compressionQuality: configuration.compressionQuality,
             imageOutputFormat: configuration.imageOutputFormat,
-            outputFormat: configuration.outputFormat
+            outputFormat: configuration.outputFormat,
+            stripLocationMetadata: configuration.stripLocationMetadata
         )
     }
 }
@@ -83,7 +87,7 @@ public enum UploadStage: Sendable {
 }
 
 public struct UploadReceipt: Sendable {
-    fileprivate let outcome: UploadOutcome
+    public let outcome: UploadOutcome
 }
 
 public struct UploadService: Sendable {
@@ -127,7 +131,8 @@ public struct UploadService: Sendable {
                 maximumWidth: options.maximumWidth,
                 compressionEnabled: options.compressionEnabled,
                 compressionQuality: options.compressionQuality,
-                outputFormat: options.imageOutputFormat
+                outputFormat: options.imageOutputFormat,
+                stripLocationMetadata: options.stripLocationMetadata
             )
         )
         let objectKey = namingEngine.renderUploadKey(
@@ -169,8 +174,10 @@ public struct UploadService: Sendable {
             try await provider.validatePublicURL(outcome.remoteURL)
         } catch is CancellationError {
             outcome.linkWarning = "上传完成，链接检查已取消。"
+        } catch let error as URLError {
+            outcome.linkWarning = "图片已写入，暂时无法验证链接，请稍后重试。\(error.localizedDescription)"
         } catch {
-            outcome.linkWarning = "公开链接检查失败。请检查访问权限或CDN地址。\(error.localizedDescription)"
+            outcome.linkWarning = "公开链接未返回可读图片。请检查访问权限或CDN地址。\(error.localizedDescription)"
         }
         return outcome
     }

@@ -55,3 +55,39 @@ final class ConfigurationStoreTests: XCTestCase {
         XCTAssertFalse(json.contains("token"))
     }
 }
+
+extension ConfigurationStoreTests {
+    func testInvalidPortFallsBackOnLoadAndCannotReplaceValidPort() throws {
+        for port in [-1, 0, 65536, Int.max] {
+            let data = Data("{\"serverPort\":\(port)}".utf8)
+            var config = try JSONDecoder().decode(AppConfiguration.self, from: data)
+            XCTAssertEqual(config.serverPort, AppConfiguration.defaultServerPort)
+            config.serverPort = 65535
+            config.serverPort = port
+            XCTAssertEqual(config.serverPort, 65535)
+            XCTAssertEqual(AppConfiguration(serverPort: port).serverPort, AppConfiguration.defaultServerPort)
+        }
+        XCTAssertTrue(AppConfiguration.isValidServerPort(1))
+    }
+
+    func testOldConfigurationGetsLocationProtectionAndPicGoCompatibility() throws {
+        let decoder = JSONDecoder()
+        var config = try decoder.decode(AppConfiguration.self, from: Data("{}".utf8))
+        XCTAssertTrue(config.stripLocationMetadata)
+        XCTAssertTrue(config.serverTreatsEmptyListAsClipboard)
+        XCTAssertTrue(UploadOptions(configuration: config).stripLocationMetadata)
+        config.stripLocationMetadata = false
+        config.serverTreatsEmptyListAsClipboard = false
+        XCTAssertFalse(UploadOptions(configuration: config).stripLocationMetadata)
+        let saved = try JSONEncoder().encode(config)
+        XCTAssertEqual(try decoder.decode(AppConfiguration.self, from: saved), config)
+    }
+
+    func testExplicitMissingTargetNeverSelectsAnotherProvider() {
+        let first = ProviderConfiguration.githubTemplate()
+        var config = AppConfiguration(providers: [first])
+        XCTAssertEqual(config.activeProvider, first)
+        config.activeProviderID = UUID().uuidString
+        XCTAssertNil(config.activeProvider)
+    }
+}

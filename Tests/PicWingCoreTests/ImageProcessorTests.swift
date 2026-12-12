@@ -155,3 +155,65 @@ extension ImageProcessorTests {
         }
     }
 }
+
+extension ImageProcessorTests {
+    func testDefaultUploadRemovesGPSLosslesslyAndPreservesOrientationAndColor() throws {
+        let source = try makeCGImage(width: 38, height: 25)
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(
+            data, UTType.jpeg.identifier as CFString, 1, nil
+        ))
+        let metadata: [CFString: Any] = [
+            kCGImagePropertyOrientation: 6,
+            kCGImagePropertyGPSDictionary: [
+                kCGImagePropertyGPSLatitude: 0.5, kCGImagePropertyGPSLatitudeRef: "N",
+                kCGImagePropertyGPSLongitude: 0.9, kCGImagePropertyGPSLongitudeRef: "E"
+            ]
+        ]
+        CGImageDestinationAddImage(destination, source, metadata as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+
+        func read(_ data: Data) throws -> (CGImage, [CFString: Any]) {
+            let imageSource = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
+            let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(imageSource, 0, nil))
+            let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any])
+            return (image, properties)
+        }
+
+        let processor = ImageProcessor()
+        let cleaned = try processor.process(data: data as Data, options: .init())
+        let original = try processor.process(data: data as Data, options: .init(stripLocationMetadata: false))
+        XCTAssertEqual(original.data, data as Data)
+        let (before, beforeInfo) = try read(original.data)
+        let (after, afterInfo) = try read(cleaned.data)
+        XCTAssertNotNil(beforeInfo[kCGImagePropertyGPSDictionary])
+        XCTAssertNil(afterInfo[kCGImagePropertyGPSDictionary])
+        XCTAssertEqual(afterInfo[kCGImagePropertyOrientation] as? Int, 6)
+        XCTAssertEqual(cleaned.width, 25)
+        XCTAssertEqual(cleaned.height, 38)
+        XCTAssertNotNil(beforeInfo[kCGImagePropertyProfileName])
+        XCTAssertEqual(afterInfo[kCGImagePropertyProfileName] as? String, beforeInfo[kCGImagePropertyProfileName] as? String)
+        XCTAssertEqual(try XCTUnwrap(after.dataProvider?.data) as Data, try XCTUnwrap(before.dataProvider?.data) as Data)
+    }
+
+    func testMultiFrameGPSDoesNotSilentlyDropFramesOrSendLocation() throws {
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(
+            data, UTType.tiff.identifier as CFString, 2, nil
+        ))
+        let image = try makeCGImage(width: 6, height: 4)
+        let gps: [CFString: Any] = [
+            kCGImagePropertyGPSLatitude: 0.5, kCGImagePropertyGPSLatitudeRef: "N",
+            kCGImagePropertyGPSLongitude: 0.9, kCGImagePropertyGPSLongitudeRef: "E"
+        ]
+        CGImageDestinationAddImage(destination, image, nil)
+        CGImageDestinationAddImage(destination, image, [kCGImagePropertyGPSDictionary: gps] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let processor = ImageProcessor()
+        XCTAssertThrowsError(try processor.process(data: data as Data, options: .init())) {
+            XCTAssertEqual($0 as? ImageProcessingError, .cannotRemoveGPS)
+        }
+        let result = try processor.process(data: data as Data, options: .init(stripLocationMetadata: false))
+        XCTAssertEqual(result.data, data as Data)
+    }
+}

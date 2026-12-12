@@ -57,7 +57,7 @@ public struct S3CompatibleProvider: StorageProvider {
 
     public func upload(data: Data, objectKey: String, contentType: String) async throws -> URL {
         let uploadURL = try makeObjectURL(objectKey: objectKey)
-        let finalURL = try publicURL(for: objectKey, fallbackURL: uploadURL)
+        let finalURL = try config.publicURL(for: objectKey, fallbackURL: uploadURL)
         let payloadHash = SigV4Signer.sha256Hex(data: data)
 
         var request = URLRequest(url: uploadURL)
@@ -118,17 +118,30 @@ public struct S3CompatibleProvider: StorageProvider {
     }
 
     public func makeObjectURL(objectKey: String, queryItems: [URLQueryItem] = []) throws -> URL {
-        guard let endpoint = URL(string: config.endpoint),
+        try config.makeObjectURL(objectKey: objectKey, queryItems: queryItems)
+    }
+
+    static func joinedEncodedPath(_ path: String) -> String {
+        let segments = path
+            .split(separator: "/", omittingEmptySubsequences: true)
+            .map { SigV4Signer.awsEncodeURIComponent(String($0)) }
+        return "/" + segments.joined(separator: "/")
+    }
+}
+
+extension S3ProviderConfig {
+    func makeObjectURL(objectKey: String, queryItems: [URLQueryItem] = []) throws -> URL {
+        guard let endpoint = URL(string: self.endpoint),
               let scheme = endpoint.scheme?.lowercased(),
               ["http", "https"].contains(scheme),
               endpoint.host != nil else {
-            throw StorageProviderError.invalidEndpoint(config.endpoint)
+            throw StorageProviderError.invalidEndpoint(self.endpoint)
         }
-        guard !config.bucket.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        guard !self.bucket.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw StorageProviderError.invalidConfiguration("bucket 不能为空")
         }
-        guard endpoint.query == nil else {
-            throw StorageProviderError.invalidConfiguration("endpoint 不应包含 query")
+        guard endpoint.query == nil, endpoint.fragment == nil, endpoint.user == nil, endpoint.password == nil else {
+            throw StorageProviderError.invalidConfiguration("Endpoint不能含有凭据、查询参数或片段")
         }
 
         var components = URLComponents()
@@ -137,12 +150,12 @@ public struct S3CompatibleProvider: StorageProvider {
         components.host = endpoint.host
 
         var pathParts = endpoint.path
-        if config.pathStyle {
+        if self.pathStyle {
             if !pathParts.isEmpty, pathParts != "/" { pathParts += "/" }
-            pathParts += config.bucket
+            pathParts += self.bucket
             if !objectKey.isEmpty { pathParts += "/" + objectKey }
         } else {
-            components.host = "\(config.bucket).\(endpoint.host!)"
+            components.host = "\(self.bucket).\(endpoint.host!)"
             if !objectKey.isEmpty {
                 if pathParts.isEmpty || pathParts == "/" {
                     pathParts = objectKey
@@ -152,50 +165,21 @@ public struct S3CompatibleProvider: StorageProvider {
             }
         }
 
-        components.percentEncodedPath = Self.joinedEncodedPath(pathParts)
+        components.percentEncodedPath = S3CompatibleProvider.joinedEncodedPath(pathParts)
         if !queryItems.isEmpty {
             components.queryItems = queryItems
         }
 
         guard let url = components.url else {
-            throw StorageProviderError.invalidEndpoint(config.endpoint)
+            throw StorageProviderError.invalidEndpoint(self.endpoint)
         }
         return url
     }
 
-    private func publicURL(for objectKey: String, fallbackURL: URL) throws -> URL {
-        guard let customDomain = config.customDomain?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !customDomain.isEmpty else {
-            return fallbackURL
+    func publicURL(for objectKey: String, fallbackURL: URL? = nil) throws -> URL {
+        if let cdnURL = try PublicImageURLBuilder.customURL(domain: customDomain, objectKey: objectKey) {
+            return cdnURL
         }
-
-        let domainWithScheme: String
-        if customDomain.contains("://") {
-            domainWithScheme = customDomain
-        } else {
-            domainWithScheme = "https://" + customDomain
-        }
-        guard let domainURL = URL(string: domainWithScheme), domainURL.host != nil,
-              let scheme = domainURL.scheme?.lowercased(), ["https", "http"].contains(scheme),
-              domainURL.user == nil, domainURL.password == nil else {
-            throw StorageProviderError.invalidConfiguration("customDomain 无效")
-        }
-
-        var components = URLComponents(url: domainURL, resolvingAgainstBaseURL: false)
-        let basePath = domainURL.path == "/" ? "" : domainURL.path
-        components?.percentEncodedPath = Self.joinedEncodedPath(basePath + "/" + objectKey)
-        components?.query = nil
-        components?.fragment = nil
-        guard let url = components?.url else {
-            throw StorageProviderError.invalidConfiguration("customDomain 无效")
-        }
-        return url
-    }
-
-    static func joinedEncodedPath(_ path: String) -> String {
-        let segments = path
-            .split(separator: "/", omittingEmptySubsequences: true)
-            .map { SigV4Signer.awsEncodeURIComponent(String($0)) }
-        return "/" + segments.joined(separator: "/")
+        return try fallbackURL ?? makeObjectURL(objectKey: objectKey)
     }
 }

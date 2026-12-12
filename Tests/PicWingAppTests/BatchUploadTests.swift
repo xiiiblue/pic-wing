@@ -19,6 +19,10 @@ final class BatchUploadTests: XCTestCase {
         let clipboardVersion = fixture.pasteboard.changeCount
 
         fixture.app.convertMarkdown(document)
+        try await waitUntil { fixture.app.markdownSession?.phase == .review && !fixture.app.isUploading }
+        let before = await fixture.provider.objectKeys
+        XCTAssertTrue(before.isEmpty)
+        fixture.app.confirmMarkdown(try XCTUnwrap(fixture.app.markdownSession))
         try await waitUntil { fixture.app.markdownConversionResult != nil }
         let conversion = try XCTUnwrap(fixture.app.markdownConversionResult)
         XCTAssertEqual(conversion.replaced, 3)
@@ -33,6 +37,59 @@ final class BatchUploadTests: XCTestCase {
         XCTAssertEqual(writes.count, 2)
         XCTAssertEqual(fixture.app.uploadItems.map(\.state.title), ["已完成", "已完成", "未完成"])
         XCTAssertEqual(fixture.pasteboard.changeCount, clipboardVersion)
+    }
+
+    @MainActor
+    func testMissingImageInAliasedDocumentDirectoryStaysInsideAndCanBeRestored() async throws {
+        let fixture = try makeFixture()
+        defer { cleanUp(fixture) }
+        let actual = fixture.directory.appendingPathComponent("notes")
+        let alias = fixture.directory.appendingPathComponent("alias")
+        try FileManager.default.createDirectory(at: actual, withIntermediateDirectories: false)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: actual)
+        let note = alias.appendingPathComponent("doc.md")
+        try Data("![缺图](missing.png)".utf8).write(to: note)
+        fixture.app.convertMarkdown(note)
+        try await waitUntil { !fixture.app.isUploading }
+        let session = try XCTUnwrap(fixture.app.markdownSession)
+        XCTAssertEqual(session.selected.count, 1)
+        XCTAssertEqual(session.rows.first?.outside, false)
+        _ = try writePNG("missing", in: actual)
+        fixture.app.confirmMarkdown(session)
+        try await waitUntil { !fixture.app.isUploading }
+        XCTAssertEqual(fixture.app.markdownConversionResult?.replaced, 1)
+    }
+
+    @MainActor
+    func testInitialLoadFailureNeverOverwritesRecoveredConfigurationOnQuit() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = ConfigurationStore(fileURL: folder.appendingPathComponent("configuration.json"))
+        try Data("incomplete".utf8).write(to: store.url)
+        let state = AppState(configurationStore: store)
+        XCTAssertFalse(state.configurationLoaded)
+        state.configuration.namingTemplate = "new"
+        XCTAssertNil(state.preferenceSaveTask)
+        let restored = AppConfiguration(providers: [.s3Template()])
+        try FileManager.default.removeItem(at: store.url)
+        try store.save(restored)
+        state.stop()
+        XCTAssertEqual(try store.load(), restored)
+    }
+
+    @MainActor
+    func testProviderChangedWhileResolvingDraggedFilesRejectsEntireSelection() async throws {
+        let fixture = try makeFixture()
+        defer { cleanUp(fixture) }
+        let intended = try XCTUnwrap(fixture.app.configuration.activeProvider)
+        let original = try writePNG("image", in: fixture.directory)
+        fixture.app.configuration.providers[0].s3?.bucket = "other"
+        XCTAssertFalse(fixture.app.uploadFiles([URL(fileURLWithPath: original)], intendedTarget: intended))
+        XCTAssertFalse(fixture.app.isUploading)
+        XCTAssertEqual(fixture.app.toast?.kind, .error)
+        let writes = await fixture.provider.objectKeys
+        XCTAssertTrue(writes.isEmpty)
     }
 
     @MainActor
@@ -173,8 +230,9 @@ final class BatchUploadTests: XCTestCase {
             unreachablePrefix: unreachablePrefix, delayedChecks: delayedChecks
         )
         let app = AppState(
-            configurationStore: config, historyStore: history, pasteboard: pasteboard, loadRemoteImage: loadRemoteImage
-        ) { _ in provider }
+            configurationStore: config, historyStore: history, pasteboard: pasteboard,
+            loadRemoteImage: loadRemoteImage, makeRuntimeProvider: { _ in provider }
+        )
         return Fixture(app: app, history: history, directory: directory, pasteboard: pasteboard, provider: provider)
     }
 

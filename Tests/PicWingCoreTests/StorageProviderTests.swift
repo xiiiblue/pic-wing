@@ -177,3 +177,116 @@ extension StorageProviderTests {
         XCTAssertFalse(signature.canonicalRequest.contains("中文"))
     }
 }
+
+private actor PublicProbeClient: HTTPClient {
+    let headStatus: Int
+    let headType: String?
+    let getType: String?
+    let payload: Data
+    let timeout: Bool
+    private(set) var requests: [URLRequest] = []
+    private(set) var limit: Int?
+
+    init(head: Int, headType: String? = nil, getType: String? = nil, payload: Data = Data(), timeout: Bool = false) {
+        self.headStatus = head
+        self.headType = headType
+        self.getType = getType
+        self.payload = payload
+        self.timeout = timeout
+    }
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        requests.append(request)
+        XCTAssertEqual(request.httpMethod, "HEAD", "GET必须通过受限读取方法发送")
+        return (Data(), HTTPURLResponse(
+            url: try XCTUnwrap(request.url), statusCode: headStatus, httpVersion: nil,
+            headerFields: headType.map { ["Content-Type": $0] }
+        )!)
+    }
+
+    func prefix(for request: URLRequest, maximumBytes: Int) async throws -> (Data, URLResponse) {
+        requests.append(request)
+        limit = maximumBytes
+        if timeout { throw URLError(.timedOut) }
+        return (payload.prefix(maximumBytes), HTTPURLResponse(
+            url: try XCTUnwrap(request.url), statusCode: 206, httpVersion: nil,
+            headerFields: getType.map { ["Content-Type": $0] }
+        )!)
+    }
+}
+
+extension StorageProviderTests {
+    func testUnsupportedHeadOrUnclearTypeUsesOnlyAnonymousBoundedGet() async throws {
+        let prefix = Data([137, 80, 78, 71, 13, 10, 26, 10]) + Data(repeating: 0, count: 5_000)
+        let client = MockHTTPClient()
+        let config = S3ProviderConfig(endpoint: "https://example.com", region: "auto", bucket: "images", accessKeyID: "")
+        for (status, type) in [(405, nil), (501, nil), (200, "application/octet-stream"), (200, nil)] {
+            let probe = PublicProbeClient(head: status, headType: type, payload: prefix)
+            let provider = S3CompatibleProvider(
+                name: "S3", config: config, secretAccessKey: UUID().uuidString, httpClient: client, publicHTTPClient: probe
+            )
+            let remote = try await provider.upload(data: prefix, objectKey: "sample.png", contentType: "image/png")
+            try await provider.validatePublicURL(remote)
+            let requests = await probe.requests
+            let limit = await probe.limit
+            XCTAssertEqual(requests.map(\.httpMethod), ["HEAD", "GET"])
+            XCTAssertEqual(requests.last?.value(forHTTPHeaderField: "Range"), "bytes=0-15")
+            XCTAssertEqual(limit, 16)
+            for request in requests {
+                XCTAssertFalse(request.httpShouldHandleCookies)
+                XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
+                XCTAssertLessThanOrEqual(request.timeoutInterval, 8)
+            }
+        }
+        let writes = await client.requests
+        XCTAssertEqual(writes.count, 4)
+    }
+
+    func testPublicProbeRejectsHTMLMissingBytesTimeoutAndUnauthorized() async throws {
+        let url = try XCTUnwrap(URL(string: "https://example.org/image"))
+        for probe in [
+            PublicProbeClient(head: 200, headType: "text/html"),
+            PublicProbeClient(head: 200, headType: "application/octet-stream", payload: Data("text".utf8)),
+            PublicProbeClient(head: 405, getType: "text/html", payload: Data("html".utf8)),
+            PublicProbeClient(head: 501, getType: "image/jpeg"),
+            PublicProbeClient(head: 405, timeout: true),
+            PublicProbeClient(head: 403),
+            PublicProbeClient(head: 204, headType: "image/jpeg")
+        ] {
+            do {
+                try await PublicImageURLValidator.validate(url, client: probe)
+                XCTFail("应报告链接未通过检查")
+            } catch {}
+            if probe.headStatus == 403 {
+                let requests = await probe.requests
+                XCTAssertEqual(requests.map(\.httpMethod), ["HEAD"])
+            }
+        }
+    }
+
+    func testPublicProbeRedirectPolicy() throws {
+        let source = try XCTUnwrap(URL(string: "https://example.org/old"))
+        XCTAssertTrue(PublicRedirectPolicy.allows(from: source, to: try XCTUnwrap(URL(string: "https://cdn.example.org/new"))))
+        for target in ["http://example.org/file", "https://user@example.org/private", "file:///image.png"] {
+            XCTAssertFalse(PublicRedirectPolicy.allows(from: source, to: try XCTUnwrap(URL(string: target))))
+        }
+    }
+
+    func testRepairedGitHubURLMatchesProviderAndDoesNotFollowAnotherRepo() throws {
+        var config = ProviderConfiguration(
+            name: "Github", kind: .github,
+            github: .init(repo: "octo/example", pathPrefix: "pics/", customDomain: "example.org/cdn/")
+        )
+        let identity = config.storageIdentity
+        let key = "demo/with space.png"
+        XCTAssertEqual(try config.publicURL(for: key).absoluteString, "https://example.org/cdn/pics/demo/with%20space.png")
+        config.github?.customDomain = nil
+        XCTAssertEqual(try config.publicURL(for: key).absoluteString,
+                       "https://raw.githubusercontent.com/octo/example/main/pics/demo/with%20space.png")
+        XCTAssertEqual(config.storageIdentity, identity)
+        config.github?.repo = "octo/other"
+        XCTAssertNotEqual(config.storageIdentity, identity)
+        config.github?.customDomain = "example.org/cdn?key=value"
+        XCTAssertThrowsError(try config.publicURL(for: key))
+    }
+}

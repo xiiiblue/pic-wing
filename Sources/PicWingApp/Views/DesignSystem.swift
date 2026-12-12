@@ -5,6 +5,8 @@ import SwiftUI
 enum PicWingTheme {
     static let actionBlue = Color(red: 0.12, green: 0.33, blue: 0.72)
     static let accent = adaptive(light: (0.13, 0.35, 0.71), dark: (0.58, 0.73, 1))
+    static let muted = adaptive(light: (0.32, 0.36, 0.43), dark: (0.71, 0.75, 0.82))
+    static let attention = adaptive(light: (0.58, 0.30, 0.03), dark: (1, 0.74, 0.4))
     static let canvas = adaptive(light: (0.95, 0.96, 0.98), dark: (0.09, 0.10, 0.13))
     static let sidebar = adaptive(light: (0.90, 0.93, 0.97), dark: (0.12, 0.14, 0.19))
     static let surfaceFill = adaptive(light: (1, 1, 1), dark: (0.14, 0.16, 0.21))
@@ -390,7 +392,7 @@ struct KeycapBadge: View {
         HStack(spacing: 2.5) {
             ForEach(keys, id: \.self) { key in
                 Text(key)
-                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 4.5)
                     .padding(.vertical, 1.5)
@@ -428,6 +430,7 @@ struct StatusDot: View {
 
 struct SlidingFormatSwitcher: View {
     @Binding var selection: OutputFormat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var pillNamespace
 
     var body: some View {
@@ -435,12 +438,12 @@ struct SlidingFormatSwitcher: View {
             ForEach(OutputFormat.allCases) { format in
                 let isSelected = selection == format
                 Button {
-                    withAnimation(.spring(response: 0.26, dampingFraction: 0.82)) {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.82)) {
                         selection = format
                     }
                 } label: {
                     Text(format.displayName)
-                        .font(.system(size: 11, weight: isSelected ? .semibold : .medium))
+                        .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
                         .foregroundStyle(isSelected ? .primary : .secondary)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4.5)
@@ -491,7 +494,7 @@ struct SettingsCard<Content: View>: View {
                         .accessibilityAddTraits(.isHeader)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -523,7 +526,7 @@ struct CodeBlockView: View {
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
             Text(text)
-                .font(.system(size: 11.5, design: .monospaced))
+                .font(.system(size: 12, design: .monospaced))
                 .foregroundStyle(.primary.opacity(0.88))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -540,9 +543,9 @@ struct CodeBlockView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                     Text(copied ? "已复制" : copyLabel)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                 }
                 .foregroundStyle(copied ? .green : .primary)
                 .padding(.horizontal, 9)

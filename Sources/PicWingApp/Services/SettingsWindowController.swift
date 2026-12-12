@@ -6,12 +6,16 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let shared = SettingsWindowController()
 
     private var window: NSWindow?
+    private weak var state: AppState?
 
     private override init() {
         super.init()
     }
 
     func show(section: SettingsSection? = nil, appState: AppState) {
+        state = appState
+        appState.syncLoginItem()
+        appState.refreshStoredSecrets()
         if let section {
             appState.selectedSettingsSection = section
         }
@@ -45,6 +49,6 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        // Keep window instance reusable while preserving autosaved frame.
+        state?.flushPreferences()
     }
 }

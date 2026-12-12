@@ -67,7 +67,9 @@ public final class PicGoHTTPServer: @unchecked Sendable {
     public typealias UploadHandler = @Sendable (_ paths: [String]?) async throws -> [String]
 
     private let uploadToken: String
-    private let allowsLegacyFiles: Bool
+    private var allowsLegacyFiles: Bool
+    private var treatsEmptyListAsClipboard: Bool
+    private let onFailure: @Sendable (PicGoHTTPServer, String) -> Void
     private let uploadHandler: UploadHandler
     private let queue = DispatchQueue(label: "com.picwing.picgo-server", qos: .userInitiated)
     private let stateLock = NSLock()
@@ -86,10 +88,23 @@ public final class PicGoHTTPServer: @unchecked Sendable {
         withStateLock { boundPortStorage }
     }
 
-    public init(uploadToken: String, allowsLegacyFiles: Bool = false, uploadHandler: @escaping UploadHandler) {
+    public init(
+        uploadToken: String, allowsLegacyFiles: Bool = false, treatsEmptyListAsClipboard: Bool = true,
+        onFailure: @escaping @Sendable (PicGoHTTPServer, String) -> Void = { _, _ in },
+        uploadHandler: @escaping UploadHandler
+    ) {
+        self.onFailure = onFailure
+        self.treatsEmptyListAsClipboard = treatsEmptyListAsClipboard
         self.uploadToken = uploadToken
         self.allowsLegacyFiles = allowsLegacyFiles
         self.uploadHandler = uploadHandler
+    }
+
+    public func updatePolicy(allowsLegacyFiles: Bool, treatsEmptyListAsClipboard: Bool) {
+        withStateLock {
+            self.allowsLegacyFiles = allowsLegacyFiles
+            self.treatsEmptyListAsClipboard = treatsEmptyListAsClipboard
+        }
     }
 
     public func start(port: UInt16 = 36677) async throws {
@@ -162,6 +177,8 @@ public final class PicGoHTTPServer: @unchecked Sendable {
                     newListener.cancel()
                     if resumeState.claim() {
                         continuation.resume(throwing: PicGoHTTPServerError.listenerFailed(error.localizedDescription))
+                    } else {
+                        self.onFailure(self, error.localizedDescription)
                     }
                 case .cancelled:
                     self.resetState(for: newListener)
@@ -178,6 +195,21 @@ public final class PicGoHTTPServer: @unchecked Sendable {
             }
             newListener.start(queue: queue)
         }
+    }
+
+    /// 切换端口时停止接入，已经提交到上传处理器的请求仍能收到结果。
+    public func finishServing() {
+        let (listener, idle) = withStateLock {
+            let listener = listenerStorage
+            listenerStorage = nil
+            isRunningStorage = false
+            isStartingStorage = false
+            boundPortStorage = nil
+            let idle = activeConnectionsStorage.filter { uploads[$0.key] == nil }.values
+            return (listener, Array(idle))
+        }
+        listener?.cancel()
+        for connection in idle { connection.cancel() }
     }
 
     public func stop() {
@@ -228,14 +260,14 @@ public final class PicGoHTTPServer: @unchecked Sendable {
         timeout.schedule(deadline: .now() + .seconds(10))
         timeout.setEventHandler { connection.cancel() }
         timeout.resume()
-        connection.stateUpdateHandler = { [weak self] state in
+        // 连接在发送结束或超时后取消，届时解除引用。旧监听器退役时也能完成响应。
+        connection.stateUpdateHandler = { [self] state in
             switch state {
             case .failed:
                 connection.cancel()
             case .cancelled:
                 timeout.cancel()
                 connection.stateUpdateHandler = nil
-                guard let self else { return }
                 let task = self.withStateLock {
                     self.activeConnectionsStorage.removeValue(forKey: identifier)
                     return self.uploads.removeValue(forKey: identifier)
@@ -310,13 +342,14 @@ public final class PicGoHTTPServer: @unchecked Sendable {
 
         let providedToken = request.headers["x-picgo-secret"]
         let isAuthenticated = providedToken == uploadToken
-        guard isAuthenticated || (providedToken == nil && allowsLegacyFiles) else {
+        let (allowLegacy, allowEmpty) = withStateLock { (allowsLegacyFiles, treatsEmptyListAsClipboard) }
+        guard isAuthenticated || (providedToken == nil && allowLegacy) else {
             sendError("需要有效的本地上传令牌", statusCode: 401, connection: connection)
             return
         }
 
         do {
-            let paths = try Self.parseUploadPaths(from: request.body)
+            let paths = try Self.parseUploadPaths(from: request.body, allowEmptyList: allowEmpty)
             if !isAuthenticated, paths == nil {
                 sendError("剪贴板上传需要本地上传令牌", statusCode: 403, connection: connection)
                 return
@@ -445,7 +478,7 @@ public final class PicGoHTTPServer: @unchecked Sendable {
                                      body: data.subdata(in: headerEnd.upperBound..<bodyEnd)))
     }
 
-    private static func parseUploadPaths(from body: Data) throws -> [String]? {
+    private static func parseUploadPaths(from body: Data, allowEmptyList: Bool) throws -> [String]? {
         guard !body.isEmpty else { return nil }
         guard let bodyString = String(data: body, encoding: .utf8) else {
             throw PicGoHTTPServerError.invalidRequestBody("请求体必须是 UTF-8 JSON")
@@ -463,6 +496,9 @@ public final class PicGoHTTPServer: @unchecked Sendable {
         }
         guard decoded.list.count <= 100 else {
             throw PicGoHTTPServerError.invalidRequestBody("每次最多上传 100 张图片")
+        }
+        guard allowEmptyList || !decoded.list.isEmpty else {
+            throw PicGoHTTPServerError.invalidRequestBody("文件列表为空。如需上传剪贴板，请发送带令牌的空请求体。")
         }
         return decoded.list.isEmpty ? nil : decoded.list
     }

@@ -44,12 +44,7 @@ public struct GitHubProvider: StorageProvider {
 
     public func upload(data: Data, objectKey: String, contentType: String) async throws -> URL {
         let request = try makeUploadRequest(data: data, objectKey: objectKey)
-        let customDomainURL: URL?
-        if let customDomain = config.customDomain?.trimmingCharacters(in: .whitespacesAndNewlines), !customDomain.isEmpty {
-            customDomainURL = try makeCustomDomainURL(objectKey: fullRepositoryPath(for: objectKey), customDomain: customDomain)
-        } else {
-            customDomainURL = nil
-        }
+        let customDomainURL = try config.customURL(for: objectKey)
 
         let (responseData, response) = try await httpClient.data(for: request)
         try HTTPResponseValidator.validate(response, data: responseData)
@@ -76,7 +71,7 @@ public struct GitHubProvider: StorageProvider {
            downloadURL.query == nil, downloadURL.user == nil, downloadURL.password == nil {
             return downloadURL
         }
-        return try makeRawURL(objectKey: objectKey)
+        return try config.publicURL(for: objectKey)
     }
 
     public func validatePublicURL(_ url: URL) async throws {
@@ -84,7 +79,7 @@ public struct GitHubProvider: StorageProvider {
     }
 
     public func testConnection() async throws -> Bool {
-        let (owner, repository) = try parseRepository()
+        let (owner, repository) = try config.parseRepository()
         let url = apiBaseURL
             .appendingPathComponent("repos")
             .appendingPathComponent(owner)
@@ -98,8 +93,8 @@ public struct GitHubProvider: StorageProvider {
     }
 
     func makeUploadRequest(data: Data, objectKey: String) throws -> URLRequest {
-        let (owner, repository) = try parseRepository()
-        let repositoryPath = fullRepositoryPath(for: objectKey)
+        let (owner, repository) = try config.parseRepository()
+        let repositoryPath = config.fullRepositoryPath(for: objectKey)
         var url = apiBaseURL
             .appendingPathComponent("repos")
             .appendingPathComponent(owner)
@@ -129,8 +124,17 @@ public struct GitHubProvider: StorageProvider {
         return request
     }
 
+    private func applyCommonHeaders(to request: inout URLRequest) {
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+        request.setValue("PicWing", forHTTPHeaderField: "User-Agent")
+    }
+}
+
+extension GitHubProviderConfig {
     func fullRepositoryPath(for objectKey: String) -> String {
-        let prefix = config.pathPrefix
+        let prefix = pathPrefix
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard !prefix.isEmpty else { return objectKey }
@@ -138,47 +142,27 @@ public struct GitHubProvider: StorageProvider {
     }
 
     func parseRepository() throws -> (String, String) {
-        let parts = config.repo.split(separator: "/").map(String.init)
+        let parts = repo.split(separator: "/").map(String.init)
         guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else {
             throw StorageProviderError.invalidConfiguration("GitHub repo 必须使用 owner/repo 格式")
         }
         return (parts[0], parts[1])
     }
 
-    private func applyCommonHeaders(to request: inout URLRequest) {
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-        request.setValue("PicWing", forHTTPHeaderField: "User-Agent")
+    func customURL(for objectKey: String) throws -> URL? {
+        try PublicImageURLBuilder.customURL(domain: customDomain, objectKey: fullRepositoryPath(for: objectKey))
     }
 
-    private func makeRawURL(objectKey: String) throws -> URL {
+    func publicURL(for objectKey: String) throws -> URL {
+        if let cdnURL = try customURL(for: objectKey) { return cdnURL }
         let (owner, repository) = try parseRepository()
         var components = URLComponents()
         components.scheme = "https"
         components.host = "raw.githubusercontent.com"
-        let path = [owner, repository, config.branch, fullRepositoryPath(for: objectKey)].joined(separator: "/")
+        let path = [owner, repository, branch, fullRepositoryPath(for: objectKey)].joined(separator: "/")
         components.percentEncodedPath = S3CompatibleProvider.joinedEncodedPath(path)
         guard let url = components.url else {
             throw StorageProviderError.invalidConfiguration("无法构造 GitHub raw URL")
-        }
-        return url
-    }
-
-    private func makeCustomDomainURL(objectKey: String, customDomain: String) throws -> URL {
-        let domainWithScheme = customDomain.contains("://") ? customDomain : "https://" + customDomain
-        guard let base = URL(string: domainWithScheme), base.host != nil,
-              let scheme = base.scheme?.lowercased(), ["https", "http"].contains(scheme),
-              base.user == nil, base.password == nil else {
-            throw StorageProviderError.invalidConfiguration("customDomain 无效")
-        }
-        var components = URLComponents(url: base, resolvingAgainstBaseURL: false)
-        let basePath = base.path == "/" ? "" : base.path
-        components?.percentEncodedPath = S3CompatibleProvider.joinedEncodedPath(basePath + "/" + objectKey)
-        components?.query = nil
-        components?.fragment = nil
-        guard let url = components?.url else {
-            throw StorageProviderError.invalidConfiguration("customDomain 无效")
         }
         return url
     }

@@ -10,17 +10,26 @@ public struct NamingTemplateEngine: Sendable {
         date: Date,
         uuid: UUID
     ) -> String {
-        let key = render(template: template, originalFilename: originalFilename,
-                         fileExtension: fileExtension, date: date, uuid: uuid)
+        let key = expanded(template: template, originalFilename: originalFilename,
+                           fileExtension: fileExtension, date: date, uuid: uuid, calendar: .current)
         let identifier = uuid.uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-        guard !key.contains(identifier) else { return key }
+        var segments = key.replacingOccurrences(of: "\\", with: "/")
+            .split(separator: "/").compactMap { sanitizePathSegment(String($0), limit: nil) }
+        let name = (segments.popLast() ?? "image") as NSString
+        let directories = segments.compactMap { sanitizePathSegment($0) }
 
-        let path = key as NSString
-        let filename = path.lastPathComponent as NSString
-        let ext = filename.pathExtension
-        let suffix = "-" + identifier + (ext.isEmpty ? "" : "." + ext)
-        let stem = String(filename.deletingPathExtension.prefix(max(1, 120 - suffix.count)))
-        return [path.deletingLastPathComponent, stem + suffix].filter { !$0.isEmpty }.joined(separator: "/")
+        // 只保留模板明确要求的后缀，文件名自身的点（如photo.v2）属于主体。
+        let templateExtension = (template as NSString).pathExtension
+        let hasExtension = templateExtension == "{ext}" ||
+            (!templateExtension.isEmpty && !templateExtension.contains("{") && templateExtension.count <= 16)
+        let ext = hasExtension && !name.pathExtension.isEmpty ? "." + name.pathExtension : ""
+        var stem = ext.isEmpty ? name as String : name.deletingPathExtension
+        let available = max(1, 120 - ext.count)
+        if !directories.contains(where: { $0.contains(identifier) }) && !stem.prefix(available).contains(identifier) {
+            stem = stem.replacingOccurrences(of: identifier, with: "")
+            stem = (sanitizePathSegment(stem, limit: max(1, available - identifier.count - 1)) ?? "image") + "-" + identifier
+        }
+        return (directories + [String(stem.prefix(available)) + ext]).joined(separator: "/")
     }
 
     public func render(
@@ -31,9 +40,15 @@ public struct NamingTemplateEngine: Sendable {
         uuid: UUID = UUID(),
         calendar: Calendar = .current
     ) -> String {
+        sanitizeObjectKey(expanded(template: template, originalFilename: originalFilename,
+                                   fileExtension: fileExtension, date: date, uuid: uuid, calendar: calendar))
+    }
+
+    private func expanded(template: String, originalFilename: String, fileExtension: String, date: Date,
+                          uuid: UUID, calendar: Calendar) -> String {
         let sourceName = originalFilename.isEmpty ? "image" : originalFilename
         let originalBaseName = (sourceName as NSString).deletingPathExtension
-        let baseName = originalBaseName.isEmpty ? "image" : originalBaseName
+        let baseName = sanitizePathSegment(originalBaseName) ?? "image"
         let originalExtension = (sourceName as NSString).pathExtension
         let extensionToUse = fileExtension.isEmpty ? originalExtension : fileExtension
 
@@ -48,7 +63,7 @@ public struct NamingTemplateEngine: Sendable {
             "{filename}": baseName,
             "{ext}": extensionToUse
         ]
-        return sanitizeObjectKey(replacingPlaceholders(in: template, replacements: replacements))
+        return replacingPlaceholders(in: template, replacements: replacements)
     }
 
     private func replacingPlaceholders(in template: String, replacements: [String: String]) -> String {
@@ -79,7 +94,7 @@ public struct NamingTemplateEngine: Sendable {
         return joined.isEmpty ? "image" : joined
     }
 
-    private func sanitizePathSegment(_ segment: String) -> String? {
+    private func sanitizePathSegment(_ segment: String, limit: Int? = 120) -> String? {
         var output = ""
         var lastWasDash = false
 
@@ -106,8 +121,8 @@ public struct NamingTemplateEngine: Sendable {
         output = output.replacingOccurrences(of: "-.", with: ".")
         output = output.replacingOccurrences(of: ".-", with: ".")
         output = output.trimmingCharacters(in: CharacterSet(charactersIn: ".-"))
-        if output.count > 120 {
-            output = String(output.prefix(120)).trimmingCharacters(in: CharacterSet(charactersIn: ".-"))
+        if let limit, output.count > limit {
+            output = String(output.prefix(limit)).trimmingCharacters(in: CharacterSet(charactersIn: ".-"))
         }
         return output.isEmpty ? nil : output
     }

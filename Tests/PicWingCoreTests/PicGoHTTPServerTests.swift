@@ -2,6 +2,27 @@ import XCTest
 @testable import PicWingCore
 
 final class PicGoHTTPServerTests: XCTestCase {
+    func testLivePolicyRejectsEmptyListsWithoutChangingPortOrDisablingExplicitClipboard() async throws {
+        let token = UUID().uuidString
+        let server = PicGoHTTPServer(uploadToken: token) { _ in ["https://cdn.example.com/clipboard.png"] }
+        try await server.start(port: 0)
+        defer { server.stop() }
+        let port = try XCTUnwrap(server.boundPort)
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/upload")!)
+        request.httpMethod = "POST"
+        request.setValue(token, forHTTPHeaderField: "X-PicGo-Secret")
+        request.httpBody = Data(#"{"list":[]}"#.utf8)
+        let (_, compatible) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((compatible as? HTTPURLResponse)?.statusCode, 200)
+        server.updatePolicy(allowsLegacyFiles: false, treatsEmptyListAsClipboard: false)
+        let (_, rejected) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((rejected as? HTTPURLResponse)?.statusCode, 400)
+        request.httpBody = nil
+        let (_, explicit) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((explicit as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(server.boundPort, port)
+    }
+
     func testTokenIsRequiredAndLegacyModeAllowsOnlyFileLists() async throws {
         let token = UUID().uuidString
         let server = PicGoHTTPServer(uploadToken: token, allowsLegacyFiles: true) { paths in
