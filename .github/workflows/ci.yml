@@ -26,12 +26,17 @@ jobs:
         run: |
           sw_vers
           swift --version
-      - name: Run tests
-        run: swift test
+      - name: Check translations, links and documentation
+        run: python3 Scripts/check-project.py
+      - name: Run tests in both languages
+        run: |
+          PICWING_TEST_LANGUAGE=zh-Hans swift test
+          PICWING_TEST_LANGUAGE=en swift test --skip-build
       - name: Build and verify the app bundle
         run: |
           if [[ "$RUNNER_ARCH" == "ARM64" ]]; then
             ./Scripts/package-app.sh --universal-dmg
+            ./Scripts/verify-release.sh
           else
             ./Scripts/package-app.sh
           fi
