@@ -107,16 +107,15 @@ struct PopoverView: View {
             } else {
                 HStack(spacing: 0) {
                     Button { app.chooseAndUploadFiles() } label: {
-                        UploadTile(title: "选择图片", subtitle: "或拖入图片上传", symbol: "photo.badge.plus")
+                        UploadTile(title: "选择图片", subtitle: "或拖入图片上传", source: .files)
                     }
-                    .buttonStyle(TileButtonStyle())
+                    .buttonStyle(UploadTileStyle())
                     Rectangle().fill(PicWingTheme.hairline).frame(width: 1, height: 66)
                     Button { app.uploadPreviewedClipboard() } label: {
                         UploadTile(title: app.clipboardHasImage ? "上传剪贴板 · \(app.clipboardImageCount)张" : "上传剪贴板",
-                                   subtitle: clipboardCaption, symbol: "doc.on.clipboard",
-                                   preview: app.clipboardPreviewImage)
+                                   subtitle: clipboardCaption, source: .clipboard(app.clipboardPreviewImage))
                     }
-                    .buttonStyle(TileButtonStyle())
+                    .buttonStyle(UploadTileStyle())
                     .disabled(!app.clipboardHasImage)
                     .help(app.clipboardImageNames.first ?? clipboardCaption)
                     .overlay(alignment: .topTrailing) {
@@ -326,56 +325,6 @@ private struct UploadTrackStyle: ProgressViewStyle {
             }
         }
         .frame(height: 5)
-    }
-}
-
-private struct UploadTile: View {
-    let title: String
-    let subtitle: String
-    let symbol: String
-    var preview: NSImage?
-    @Environment(\.isEnabled) private var enabled
-
-    var body: some View {
-        VStack(spacing: 5) {
-            Group {
-                if let preview {
-                    Image(nsImage: preview).resizable().scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
-                } else {
-                    Image(systemName: symbol)
-                        .symbolRenderingMode(.monochrome)
-                        .foregroundStyle(enabled ? PicWingTheme.accent : PicWingTheme.muted)
-                        .font(.system(size: 24, weight: .regular))
-                }
-            }.frame(height: 32).padding(.bottom, 2).accessibilityHidden(true)
-            Text(title).font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(enabled ? PicWingTheme.ink : PicWingTheme.muted)
-            Text(subtitle).font(.system(size: 12, weight: .regular)).lineLimit(1).truncationMode(.middle)
-                .foregroundStyle(PicWingTheme.muted)
-        }
-        .padding(.horizontal, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .contentShape(Rectangle())
-    }
-}
-
-private struct TileButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Face(configuration: configuration)
-    }
-
-    private struct Face: View {
-        let configuration: ButtonStyle.Configuration
-        @Environment(\.isEnabled) private var enabled
-        @State private var hovering = false
-
-        var body: some View {
-            configuration.label
-                .background(configuration.isPressed ? PicWingTheme.insetFill :
-                            enabled && hovering ? PicWingTheme.softAccent : Color.clear)
-                .onHover { hovering = $0 }
-        }
     }
 }
 

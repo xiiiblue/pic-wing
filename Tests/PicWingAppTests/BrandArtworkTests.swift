@@ -79,7 +79,7 @@ final class BrandArtworkTests: XCTestCase {
                 ("强调色与卡片", PicWingTheme.accent, PicWingTheme.surfaceFill),
                 ("说明文字与画布", PicWingTheme.muted, PicWingTheme.canvas),
                 ("说明文字与卡片", PicWingTheme.muted, PicWingTheme.surfaceFill),
-                ("悬停时的上传图标", PicWingTheme.accent, PicWingTheme.softAccent),
+                ("悬停时的上传标题", PicWingTheme.ink, PicWingTheme.softAccent),
                 ("悬停时的上传说明", PicWingTheme.muted, PicWingTheme.softAccent),
                 ("当前复制格式", PicWingTheme.ink, PicWingTheme.selectionFill),
                 ("其他复制格式", PicWingTheme.muted, PicWingTheme.insetFill),
