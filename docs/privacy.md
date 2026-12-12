@@ -1,6 +1,6 @@
 # 隐私、换机与清理
 
-适用于PicWing 0.5.0开发版。[English](privacy.en.md) · [返回首页](../README.md)
+适用于PicWing 0.5.0。[English](privacy.en.md) · [返回首页](../README.md)
 
 **请把通过公开链接检查的图片当作公开内容。** 上传前检查画面中的人脸、地址、验证码和二维码。链接检查失败时，文件也可能已经写入图床。
 

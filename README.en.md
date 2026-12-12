@@ -4,7 +4,7 @@
 
 Upload screenshots and images from the macOS menu bar to your own S3-compatible storage or GitHub repository. Copy a Markdown image, an HTML tag or a URL. No PicWing account required.
 
-**These screenshots and instructions cover the 0.5.0 source tree.** Check the version on the [release page](https://github.com/xiiiblue/pic-wing/releases/latest). The [0.3.0 release](https://github.com/xiiiblue/pic-wing/blob/v0.3.0/README.md) has a Chinese interface and predates Markdown conversion.
+**[PicWing 0.5.0](https://github.com/xiiiblue/pic-wing/releases/tag/v0.5.0)** supports macOS 14 and later on Apple silicon and Intel. The [0.3.0 release](https://github.com/xiiiblue/pic-wing/blob/v0.3.0/README.md) has a Chinese interface and predates Markdown conversion.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/upload-panel-en-dark.jpg">

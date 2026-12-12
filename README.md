@@ -4,7 +4,7 @@
 
 PicWing是一款原生macOS菜单栏图床工具。将截图、图片文件或Markdown里的图片上传到自己的S3兼容存储或GitHub仓库，复制Markdown、HTML或URL。无需注册PicWing账号。
 
-**版本提示**　本文和截图对应0.5.0源码。请在[发布页](https://github.com/xiiiblue/pic-wing/releases/latest)确认下载版本。使用0.3.0时请看[对应版本的使用说明](https://github.com/xiiiblue/pic-wing/blob/v0.3.0/README.md)，其中没有新版的英文界面或Markdown转换。
+**[PicWing 0.5.0](https://github.com/xiiiblue/pic-wing/releases/tag/v0.5.0)**　支持macOS 14及更新版本，提供Apple Silicon与Intel通用安装包。使用0.3.0时请看[对应版本的使用说明](https://github.com/xiiiblue/pic-wing/blob/v0.3.0/README.md)，其中没有新版的英文界面或Markdown转换。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/upload-panel-dark.jpg">

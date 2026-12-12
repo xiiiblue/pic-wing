@@ -1,6 +1,6 @@
 # Privacy, migration and cleanup
 
-For the PicWing 0.5.0 development snapshot. [简体中文](privacy.md) · [Back to the project](../README.en.md)
+For PicWing 0.5.0. [简体中文](privacy.md) · [Back to the project](../README.en.md)
 
 **Treat images that pass the public link check as public.** Look for faces, addresses, one-time codes and QR codes before uploading. A failed link check can still leave the file in storage.
 

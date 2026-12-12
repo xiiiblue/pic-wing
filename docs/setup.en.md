@@ -1,6 +1,6 @@
 # Upload your first image with PicWing
 
-For the PicWing 0.5.0 development snapshot. [Privacy and cleanup](privacy.en.md) · [Back to the project](../README.en.md)
+For PicWing 0.5.0. [Privacy and cleanup](privacy.en.md) · [Back to the project](../README.en.md)
 
 Start with a small image you can make public. Set up either [Cloudflare R2](#cloudflare-r2) or [GitHub](#github), then [verify the upload](#verify-the-upload). Once it works, you can [connect an editor or script](#connect-an-editor-or-script).
 
