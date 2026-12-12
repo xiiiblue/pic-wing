@@ -73,7 +73,7 @@ extension MarkdownRegressionTests {
         guard case .unsupported(let reason) = document.sources.first else {
             return XCTFail("缺少未转换原因")
         }
-        XCTAssertTrue(reason.contains("第3行"))
+        XCTAssertTrue(reason.contains(L("第%@行", 3)))
         XCTAssertEqual(document.referenceCount, 1)
         XCTAssertEqual(document.convertedData(replacing: [:]), Data(input.utf8))
     }

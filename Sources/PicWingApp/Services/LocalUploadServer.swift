@@ -24,11 +24,19 @@ extension AppState {
     }
 
     func restartServer(port candidate: Int? = nil) {
+        guard !isDemo else { return }
         let value = candidate ?? configuration.serverPort
         guard AppConfiguration.isValidServerPort(value), let port = UInt16(exactly: value) else {
-            serverError = "请输入1到65535之间的端口号。"
+            serverError = L("请输入1到65535之间的端口号。")
             return
         }
+        bindLocalServer(on: port)
+    }
+
+    /// 传入0让系统在绑定时分配端口，避免先探测再绑定的竞争。设置界面仍要求非零端口。
+    func bindLocalServer(on port: UInt16) {
+        guard !isDemo else { return }
+        let value = Int(port)
         serverStartTask?.cancel()
         pendingServer?.stop()
         pendingServer = nil
@@ -37,7 +45,7 @@ extension AppState {
             picGoServer?.stop()
             picGoServer = nil
             serverStatus = .stopped
-            if value != configuration.serverPort { configuration.serverPort = value }
+            if value != 0, value != configuration.serverPort { configuration.serverPort = value }
             return
         }
         if actualServerPort == value, picGoServer?.isRunning == true {
@@ -79,8 +87,9 @@ extension AppState {
                 let old = self.picGoServer
                 self.pendingServer = nil
                 self.picGoServer = server
-                if self.configuration.serverPort != value { self.configuration.serverPort = value }
-                self.serverStatus = .running(port: server.boundPort ?? port)
+                let boundPort = server.boundPort ?? port
+                if self.configuration.serverPort != Int(boundPort) { self.configuration.serverPort = Int(boundPort) }
+                self.serverStatus = .running(port: boundPort)
                 old?.finishServing()
             } catch {
                 server.stop()
@@ -93,7 +102,7 @@ extension AppState {
 
     private func serverStartFailed(_ error: Error) {
         if let port = actualServerPort, picGoServer?.isRunning == true {
-            serverError = "切换失败，仍在监听\(port)。\(error.localizedDescription)"
+            serverError = L("切换失败，仍在监听%@。%@", port, error.localizedDescription)
         } else {
             serverStatus = .failed(error.localizedDescription)
         }
@@ -101,13 +110,13 @@ extension AppState {
 
     func copyLocalUploadToken() {
         do {
-            copyText(try localUploadToken(), label: "本地上传令牌")
+            copyText(try localUploadToken(), label: L("本地上传令牌"))
         } catch {
             notifyFailure(error)
         }
     }
 
-    static func loadUploadToken(from keychain: KeychainStore) throws -> String {
+    static func loadUploadToken(from keychain: any SecretStore) throws -> String {
         let account = "local-http-upload-token"
         if let stored = try keychain.readSecret(account: account), !stored.isEmpty { return stored }
         let token = UUID().uuidString.lowercased() + UUID().uuidString.lowercased()

@@ -138,10 +138,10 @@ extension S3ProviderConfig {
             throw StorageProviderError.invalidEndpoint(self.endpoint)
         }
         guard !self.bucket.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw StorageProviderError.invalidConfiguration("bucket 不能为空")
+            throw StorageProviderError.invalidConfiguration(L("bucket 不能为空"))
         }
         guard endpoint.query == nil, endpoint.fragment == nil, endpoint.user == nil, endpoint.password == nil else {
-            throw StorageProviderError.invalidConfiguration("Endpoint不能含有凭据、查询参数或片段")
+            throw StorageProviderError.invalidConfiguration(L("Endpoint不能含有凭据、查询参数或片段"))
         }
 
         var components = URLComponents()

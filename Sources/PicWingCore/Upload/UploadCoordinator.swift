@@ -25,8 +25,8 @@ public struct UploadInput: Sendable, Identifiable {
         switch source {
         case .file(let url), .fileChecked(let url, _): return url.lastPathComponent
         case .clipboard(_, let filename): return filename
-        case .remote(let url): return url.lastPathComponent.isEmpty ? (url.host ?? "网络图片") : url.lastPathComponent
-        case .unsupported: return "未识别的图片引用"
+        case .remote(let url): return url.lastPathComponent.isEmpty ? (url.host ?? L("网络图片")) : url.lastPathComponent
+        case .unsupported: return L("未识别的图片引用")
         }
     }
 
@@ -45,25 +45,25 @@ public struct UploadInput: Sendable, Identifiable {
         case .remote(let url): data = try await loadRemoteImage(url)
         case .unsupported(let message): throw UploadInputError(message)
         }
-        guard data.count <= ImageProcessor.maximumInputBytes else { throw UploadInputError("图片超过50 MB：\(filename)") }
+        guard data.count <= ImageProcessor.maximumInputBytes else { throw UploadInputError(L("图片超过50 MB：%@", filename)) }
         guard ImageProcessor.sniffMIMEType(data: data) != nil else {
-            throw UploadInputError("不支持的图片文件：\(filename)")
+            throw UploadInputError(L("不支持的图片文件：%@", filename))
         }
         return data
     }
 
     private func readFile(_ url: URL, expected: URL? = nil) throws -> Data {
-        guard url.isFileURL else { throw UploadInputError("请选择本地图片文件。") }
+        guard url.isFileURL else { throw UploadInputError(L("请选择本地图片文件。")) }
         let resolved = url.resolvingSymlinksInPath()
-        let changed = UploadInputError("图片路径已变化，请重新确认：\(filename)")
+        let changed = UploadInputError(L("图片路径已变化，请重新确认：%@", filename))
         if let expected, resolved.standardizedFileURL.path != expected.standardizedFileURL.path { throw changed }
         let fd = open(resolved.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
-        guard fd >= 0 else { throw UploadInputError("无法打开图片文件：\(filename)") }
+        guard fd >= 0 else { throw UploadInputError(L("无法打开图片文件：%@", filename)) }
         let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? handle.close() }
         var metadata = stat()
         guard fstat(fd, &metadata) == 0, (metadata.st_mode & S_IFMT) == S_IFREG else {
-            throw UploadInputError("找不到普通图片文件：\(filename)")
+            throw UploadInputError(L("找不到普通图片文件：%@", filename))
         }
         // 核对已经打开的文件本身，避免路径检查与打开之间被换成其他符号链接。
         if let expected {
@@ -73,7 +73,7 @@ public struct UploadInput: Sendable, Identifiable {
             else { throw changed }
         }
         let limit = ImageProcessor.maximumInputBytes
-        guard metadata.st_size <= limit else { throw UploadInputError("图片超过50 MB：\(filename)") }
+        guard metadata.st_size <= limit else { throw UploadInputError(L("图片超过50 MB：%@", filename)) }
         return try handle.read(upToCount: limit + 1) ?? Data()
     }
 }
@@ -129,12 +129,12 @@ public struct UploadBatchResult: Sendable {
 
     public var issueSummary: String? {
         guard firstError != nil || linkWarning != nil || historyError != nil else { return nil }
-        var messages = ["已上传 \(completed.count) 张"]
-        if !failed.isEmpty { messages.append("\(failed.count) 张未完成") }
+        var messages = [L("已上传 %@ 张", completed.count)]
+        if !failed.isEmpty { messages.append(L("%@ 张未完成", failed.count)) }
         let unverified = completed.count - usable.count
-        if unverified > 0 { messages.append("\(unverified) 个链接未通过检查") }
+        if unverified > 0 { messages.append(L("%@ 个链接未通过检查", unverified)) }
         if let error = firstError ?? linkWarning { messages.append(error) }
-        if let historyError { messages.append("历史保存失败：\(historyError)") }
+        if let historyError { messages.append(L("历史保存失败：%@", historyError)) }
         return messages.joined(separator: " · ")
     }
 }
@@ -195,7 +195,7 @@ public struct UploadCoordinator: Sendable {
                     result.failed.append(input)
                     await onProgress(index, Task.isCancelled ? .cancelled : .failed(error.localizedDescription))
                     if result.firstError == nil {
-                        result.firstError = Task.isCancelled ? "上传已取消" : "\(input.filename)：\(error.localizedDescription)"
+                        result.firstError = Task.isCancelled ? L("上传已取消") : L("%@：%@", input.filename, error.localizedDescription)
                     }
                 }
             }
@@ -205,7 +205,7 @@ public struct UploadCoordinator: Sendable {
         }
         result.completed.sort { $0.index < $1.index }
         result.cancelled = Task.isCancelled
-        if result.cancelled { result.firstError = result.firstError ?? "上传已取消" }
+        if result.cancelled { result.firstError = result.firstError ?? L("上传已取消") }
         return result
     }
 }

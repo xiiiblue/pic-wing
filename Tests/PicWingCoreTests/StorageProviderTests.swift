@@ -58,6 +58,8 @@ final class StorageProviderTests: XCTestCase {
         )
         XCTAssertEqual(outcome.remoteURL.host, "s3.example.com")
         XCTAssertNotNil(outcome.linkWarning)
+        XCTAssertEqual(outcome.linkWarningCode, .unreadableLink)
+        XCTAssertTrue(outcome.linkWarning?.contains("403") == true)
         let writes = await uploadClient.requests
         let checks = await publicClient.requests
         XCTAssertEqual(writes.map(\.httpMethod), ["PUT"])

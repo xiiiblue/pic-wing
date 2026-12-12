@@ -1,3 +1,4 @@
+import PicWingCore
 import AppKit
 import SwiftUI
 
@@ -31,7 +32,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let hostingController = NSHostingController(rootView: rootView)
 
         let newWindow = NSWindow(contentViewController: hostingController)
-        newWindow.title = "PicWing 设置"
+        newWindow.title = L("PicWing 设置")
         newWindow.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
         newWindow.titlebarAppearsTransparent = true
         newWindow.titleVisibility = .hidden
@@ -39,7 +40,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         newWindow.setContentSize(NSSize(width: 920, height: 630))
         newWindow.minSize = NSSize(width: 760, height: 520)
         newWindow.center()
-        newWindow.setFrameAutosaveName("PicWingSettingsWindowV2")
+        if !appState.isDevelopment { newWindow.setFrameAutosaveName("PicWingSettingsWindowV2") }
         newWindow.isReleasedWhenClosed = false
         newWindow.delegate = self
 

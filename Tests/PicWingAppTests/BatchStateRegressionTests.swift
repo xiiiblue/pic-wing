@@ -228,13 +228,13 @@ final class BatchStateRegressionTests: XCTestCase {
             XCTAssertTrue(app.isUploading)
             XCTAssertTrue(app.canCancelUpload)
             XCTAssertFalse(app.uploadFiles([file]))
-            XCTAssertTrue(app.toast?.message.contains("未加入") == true)
+            XCTAssertEqual(app.toast?.message, L("已有任务正在进行，本次请求未加入。请等当前任务完成后重试。"))
             XCTAssertFalse(app.uploadClipboard())
             app.cancelManualUpload()
             try await waitFor { !app.isUploading }
             XCTAssertTrue(app.canRetryUpload)
             XCTAssertEqual(app.uploadItems.first?.state, .cancelled)
-            XCTAssertTrue(app.uploadSummary?.contains("已取消") == true)
+            XCTAssertEqual(app.uploadSummary, L("已取消，已写入%@张。%@", 0, app.uploadSession?.counts ?? ""))
             XCTAssertTrue(app.history.isEmpty)
             XCTAssertNotEqual(app.statusFeedback, .success)
         }
@@ -249,7 +249,7 @@ final class BatchStateRegressionTests: XCTestCase {
             _ = try await app.uploadForPicGo(paths: [file.path])
             XCTAssertNotEqual(app.currentBatchID, originalID)
             XCTAssertFalse(app.canRetryUpload)
-            XCTAssertEqual(app.currentBatchSource, "编辑器")
+            XCTAssertEqual(app.uploadSession?.source, .editor)
             XCTAssertNotNil(app.previousRetryLabel)
             app.restorePreviousBatch()
             XCTAssertEqual(app.currentBatchID, originalID)
@@ -335,7 +335,7 @@ final class BatchStateRegressionTests: XCTestCase {
                 _ = try await input.readData { _ in throw URLError(.badURL) }
                 XCTFail("符号链接目标变更后不能继续读取")
             } catch {
-                XCTAssertTrue(error.localizedDescription.contains("路径已变化"))
+                XCTAssertEqual(error.localizedDescription, L("图片路径已变化，请重新确认：%@", alias.lastPathComponent))
             }
         }
     }
@@ -420,7 +420,7 @@ extension BatchStateRegressionTests {
             XCTAssertTrue(app.history.isEmpty)
             XCTAssertTrue(session.written.isEmpty)
             XCTAssertNil(session.output)
-            XCTAssertTrue(session.details.values.contains { $0.contains("路径已变化") })
+            XCTAssertTrue(session.details.values.contains(L("图片路径已变化，请重新确认：%@", alias.lastPathComponent)))
         }
     }
 
@@ -437,7 +437,7 @@ extension BatchStateRegressionTests {
             app.configuration.providers[0].s3?.bucket = "new-bucket"
             app.confirmMarkdown(session)
             XCTAssertFalse(app.isUploading)
-            XCTAssertTrue(session.message?.contains("存储位置") == true)
+            XCTAssertEqual(session.message, L("原图床已删除或存储位置已变更，请重新选择文档。"))
             XCTAssertTrue(session.written.isEmpty)
             XCTAssertEqual(app.history.count, 1)
             let refreshed = try await preview(markdown, in: folder, app: app)

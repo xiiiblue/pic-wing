@@ -4,12 +4,18 @@ import UniformTypeIdentifiers
 
 /// 界面上的来源、目标、进度、结果和重试共同属于一个批次。重试不保留旧密钥引用。
 struct UploadSession: Identifiable {
-    enum Source: String {
-        case files = "文件"
-        case clipboard = "剪贴板"
-        case markdown = "Markdown"
-        case editor = "编辑器"
-        case retry = "重试"
+    enum Source {
+        case files, clipboard, markdown, editor, retry
+
+        var title: String {
+            switch self {
+            case .files: return L("文件")
+            case .clipboard: return L("剪贴板")
+            case .markdown: return "Markdown"
+            case .editor: return L("编辑器")
+            case .retry: return L("重试")
+            }
+        }
     }
 
     let id = UUID()
@@ -29,12 +35,12 @@ struct UploadSession: Identifiable {
             if case .linkWarning = $0.state { return true }
             return false
         }.count
-        return "可用\(usable) · 待检查\(warnings) · 未完成\(items.count - usable - warnings)"
+        return L("可用%@ · 待检查%@ · 未完成%@", usable, warnings, items.count - usable - warnings)
     }
 
     mutating func updateLinkStatus(_ record: UploadRecord) {
         guard !running, id == record.batchID, let index = items.firstIndex(where: { $0.id == record.id }) else { return }
-        items[index].state = record.linkWarning.map(UploadItemState.linkWarning) ?? .completed
+        items[index].state = record.localizedLinkWarning.map(UploadItemState.linkWarning) ?? .completed
         if source != .markdown { summary = counts }
     }
 }
@@ -44,7 +50,7 @@ extension AppState {
     var uploadItems: [UploadItemProgress] { uploadSession?.items ?? [] }
     var currentBatchID: UUID? { uploadSession?.id }
     var currentBatchProviderName: String? { uploadSession?.providerName }
-    var currentBatchSource: String? { uploadSession?.source.rawValue }
+    var currentBatchSource: String? { uploadSession?.source.title }
     var uploadSummary: String? {
         get { uploadSession?.summary }
         set { uploadSession?.summary = newValue }
@@ -66,7 +72,7 @@ extension AppState {
     }
     var previousRetryLabel: String? {
         guard !isUploading, let previousFailedSession else { return nil }
-        return "查看未完成批次 · \(previousFailedSession.providerName) · \(previousFailedSession.retryInputs.count)张"
+        return L("查看未完成批次 · %@ · %@张", previousFailedSession.providerName, previousFailedSession.retryInputs.count)
     }
 
     func restorePreviousBatch() {
@@ -78,9 +84,9 @@ extension AppState {
 
     func acceptsNewUpload() -> Bool {
         guard !isUploading, manualUploadTask == nil else {
-            let message = "已有任务正在进行，本次请求未加入。请等当前任务完成后重试。"
+            let message = L("已有任务正在进行，本次请求未加入。请等当前任务完成后重试。")
             showToast(.info, message: message, duration: 4)
-            NotificationService.shared.send(title: "PicWing 正忙", body: message)
+            NotificationService.shared.send(title: L("PicWing 正忙"), body: message)
             return false
         }
         return true
@@ -108,8 +114,8 @@ extension AppState {
         guard acceptsNewUpload() else { return }
         guard let target = configuration.activeProvider else { return openSettings(section: .providers) }
         let panel = NSOpenPanel()
-        panel.title = "选择要上传的图片"
-        panel.prompt = "上传"
+        panel.title = L("选择要上传的图片")
+        panel.prompt = L("上传")
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = false
@@ -153,13 +159,13 @@ extension AppState {
         guard acceptsNewUpload(), let session = uploadSession, canRetryUpload,
               let options = session.retryOptions else { return }
         guard batchID == nil || session.id == batchID else {
-            showToast(.error, message: "批次已经变化，请重新确认要重试的图片。")
+            showToast(.error, message: L("批次已经变化，请重新确认要重试的图片。"))
             return
         }
         do {
             let target = try latestProvider(for: session)
             guard !retryNeedsConfirmation || confirmed else {
-                showToast(.info, message: "原图床为「\(target.name)」，请先确认重试目标。")
+                showToast(.info, message: L("原图床为「%@」，请先确认重试目标。", target.name))
                 return
             }
             let batch = UploadBatch(inputs: session.retryInputs, provider: target, options: options)
@@ -192,22 +198,27 @@ extension AppState {
                     self.uploadSession?.retryOptions = batch.options
                 }
                 if result.cancelled || Task.isCancelled {
-                    let text = "已取消，已写入\(result.completed.count)张。\(self.uploadSession?.counts ?? "")"
+                    let text = L("已取消，已写入%@张。%@", result.completed.count, self.uploadSession?.counts ?? "")
                     self.uploadSummary = text
                     self.showToast(.info, message: text, duration: 4)
                     return
                 }
 
                 let usable = result.usable
+                // 上传过程中关闭图片说明时，复制前也要应用最新的隐私偏好。
+                let output = usable.map { outcome in
+                    if self.configuration.useFilenameAsAltText { return outcome.formattedOutput }
+                    return OutputFormatter.format(url: outcome.remoteURL, filename: "", format: batch.options.outputFormat)
+                }
                 let copied = !usable.isEmpty && self.pasteboard.changeCount == clipboardVersion
-                    && self.copyToClipboard(usable.map(\.formattedOutput).joined(separator: "\n"))
+                    && self.copyToClipboard(output.joined(separator: "\n"))
                 if !result.failed.isEmpty || result.linkWarning != nil {
-                    let summary = self.uploadSession?.counts ?? "上传未完成"
+                    let summary = self.uploadSession?.counts ?? L("上传未完成")
                     self.uploadSummary = summary
-                    let message = copied ? summary + " · 已复制可用链接" : summary
+                    let message = copied ? summary + L(" · 已复制可用链接") : summary
                     self.notifyFailure(PicGoBatchUploadError(message: message, uploaded: []))
                 } else {
-                    let warning = result.historyError ?? (copied ? nil : "未覆盖剪贴板，可从本批复制链接")
+                    let warning = result.historyError ?? (copied ? nil : L("未覆盖剪贴板，可从本批复制链接"))
                     self.notifySuccess(count: usable.count, copiedFormat: copied ? batch.options.outputFormat : nil,
                                        warning: warning)
                 }
@@ -239,10 +250,10 @@ extension AppState {
             let result = try await performUploads(batch)
             if result.cancelled || !result.failed.isEmpty || result.linkWarning != nil {
                 throw PicGoBatchUploadError(
-                    message: result.issueSummary ?? "上传未完成",
+                    message: result.issueSummary ?? L("上传未完成"),
                     uploaded: result.completed.map {
                         PicGoUploadedItem(index: $0.index, url: $0.outcome.remoteURL.absoluteString,
-                                          linkWarning: $0.outcome.linkWarning)
+                                          linkWarning: $0.outcome.linkWarning, linkWarningCode: $0.outcome.linkWarningCode)
                     }
                 )
             }
@@ -280,19 +291,22 @@ extension AppState {
                 remoteURL: item.outcome.remoteURL, formattedOutput: item.outcome.formattedOutput,
                 providerID: session.providerID, providerName: session.providerName,
                 timestamp: item.timestamp, localThumbnailData: item.outcome.thumbnailData,
-                linkWarning: item.outcome.linkWarning, objectKey: item.outcome.objectKey,
+                linkWarning: item.outcome.linkWarning, linkWarningCode: item.outcome.linkWarningCode,
+                objectKey: item.outcome.objectKey,
                 storageIdentity: session.storageIdentity, batchID: session.id, batchIndex: item.index
             )
         }
         var options = batch.options
         options.stripLocationMetadata = configuration.stripLocationMetadata
+        options.useFilenameAsAltText = configuration.useFilenameAsAltText
         let request = UploadBatch(inputs: batch.inputs, provider: batch.provider, options: options)
         var result = await coordinator.run(request) { @MainActor [weak self] index, state in
             guard let self, self.currentBatchID == session.id else { return }
             self.uploadSession?.items[index].state = state
         } onWrite: { [weak self] item in
             var staged = makeRecord(item)
-            staged.linkWarning = "图片已写入，请重新检查公开链接。"
+            staged.linkWarning = LinkWarningCode.pending.message
+            staged.linkWarningCode = .pending
             do {
                 try await historyStore.stage(staged)
             } catch {
@@ -307,6 +321,6 @@ extension AppState {
     }
 
     private func reportStagingError(_ message: String) {
-        historyWarning = "无法暂存上传记录，将在本批结束时重试。\(message)"
+        historyWarning = L("无法暂存上传记录，将在本批结束时重试。%@", message)
     }
 }

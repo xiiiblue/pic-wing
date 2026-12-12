@@ -18,6 +18,11 @@ struct ProvidersSettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
+                if appState.isDemo {
+                    Label(L("演示模式使用模拟图床，不能添加、编辑或删除图床。"), systemImage: "info.circle")
+                        .font(.callout)
+                        .foregroundStyle(PicWingTheme.muted)
+                }
 
                 if let errorMessage {
                     HStack(spacing: 8) {
@@ -49,11 +54,13 @@ struct ProvidersSettingsView: View {
                                     pendingDeleteProvider = provider
                                 }
                             )
+                            .disabled(appState.isDemo)
                         }
                     }
                 }
 
                 quickAddPresetsCard
+                    .disabled(appState.isDemo)
             }
             .frame(maxWidth: 760, alignment: .leading)
             .padding(28)
@@ -67,44 +74,45 @@ struct ProvidersSettingsView: View {
             .environmentObject(appState)
         }
         .confirmationDialog(
-            "确定删除图床“\(pendingDeleteProvider?.name ?? "")”？",
+            L("确定删除图床“%@”？", pendingDeleteProvider?.name ?? ""),
             isPresented: Binding(
                 get: { pendingDeleteProvider != nil },
                 set: { if !$0 { pendingDeleteProvider = nil } }
             ),
             titleVisibility: .visible
         ) {
-            Button("删除图床与钥匙串密钥", role: .destructive) {
+            Button(L("删除图床与钥匙串密钥"), role: .destructive) {
                 if let target = pendingDeleteProvider {
                     delete(target)
                 }
                 pendingDeleteProvider = nil
             }
-            Button("取消", role: .cancel) {
+            Button(L("取消"), role: .cancel) {
                 pendingDeleteProvider = nil
             }
         } message: {
-            Text("该操作会同时移除 macOS 钥匙串中对应的访问密钥，历史上传记录不受影响。")
+            Text(L("该操作会同时移除 macOS 钥匙串中对应的访问密钥，历史上传记录不受影响。"))
         }
     }
 
     private var header: some View {
         HStack(alignment: .center, spacing: 16) {
             SettingsPageTitle(
-                title: "图床管理",
+                title: L("图床管理"),
                 subtitle: appState.configuration.providers.isEmpty
-                    ? "添加第一个图床后即可上传图片。访问密钥保存在本机钥匙串。"
-                    : "选择默认上传目标，管理存储桶、GitHub仓库与密钥。"
+                    ? L("添加第一个图床后即可上传图片。访问密钥保存在本机钥匙串。")
+                    : L("选择默认上传目标，管理存储桶、GitHub仓库与密钥。")
             )
             if !appState.configuration.providers.isEmpty {
                 addProviderMenu
+                    .disabled(appState.isDemo)
             }
         }
     }
 
     private var addProviderMenu: some View {
         Menu {
-            Section("S3 兼容对象存储") {
+            Section(L("S3 兼容对象存储")) {
                 ForEach(S3ProviderPreset.allCases) { preset in
                     Button(preset.title) {
                         editingContext = ProviderEditContext(
@@ -116,7 +124,7 @@ struct ProvidersSettingsView: View {
                 }
             }
             Divider()
-            Button("GitHub 仓库图床") {
+            Button(L("GitHub 仓库图床")) {
                 editingContext = ProviderEditContext(
                     provider: .githubTemplate(),
                     preset: nil,
@@ -127,7 +135,7 @@ struct ProvidersSettingsView: View {
             HStack(spacing: 5) {
                 Image(systemName: "plus")
                     .font(.system(size: 11, weight: .bold))
-                Text("新增图床")
+                Text(L("新增图床"))
                     .font(.system(size: 12.5, weight: .semibold))
                 Image(systemName: "chevron.down")
                     .font(.system(size: 9, weight: .bold))
@@ -149,7 +157,7 @@ struct ProvidersSettingsView: View {
     private var quickAddPresetsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(appState.configuration.providers.isEmpty ? "选择服务商" : "服务商预设")
+                Text(appState.configuration.providers.isEmpty ? L("选择服务商") : L("服务商预设"))
                     .font(.system(size: 15, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
@@ -160,7 +168,7 @@ struct ProvidersSettingsView: View {
                         isNew: true
                     )
                 } label: {
-                    Label("自定义 S3", systemImage: "plus")
+                    Label(L("自定义 S3"), systemImage: "plus")
                 }
                 .buttonStyle(ActionButtonStyle())
             }
@@ -185,8 +193,8 @@ struct ProvidersSettingsView: View {
                 }
 
                 ProviderPresetCard(
-                    title: "GitHub 仓库",
-                    tagline: "用仓库存放图片",
+                    title: L("GitHub 仓库"),
+                    tagline: L("用仓库存放图片"),
                     symbol: "chevron.left.forwardslash.chevron.right",
                     color: .indigo
                 ) {
@@ -232,7 +240,7 @@ private struct ProviderPresetCard: View {
                     Text(tagline)
                         .font(.callout)
                         .foregroundStyle(PicWingTheme.muted)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.right")
@@ -296,7 +304,7 @@ private struct ProviderRowCard: View {
                         .lineLimit(1)
                         .help(provider.name)
                     if isActive {
-                        Text("当前默认")
+                        Text(L("当前默认"))
                             .font(.callout.weight(.semibold))
                             .foregroundStyle(PicWingTheme.accent)
                             .fixedSize()
@@ -311,16 +319,9 @@ private struct ProviderRowCard: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .help(subtitle)
-                HStack(spacing: 10) {
-                    if let date = provider.lastVerifiedAt {
-                        Label("上次验证 \(date, format: .dateTime.year().month().day().hour().minute())", systemImage: "checkmark.circle")
-                    } else {
-                        Label("尚未验证", systemImage: "questionmark.circle")
-                            .help("还没有通过测试图验证写入和公开读取。")
-                    }
-                    if hasSecret {
-                        Label("钥匙串", systemImage: "key.fill")
-                    }
+                ViewThatFits(in: .horizontal) {
+                    verificationLabels(compact: false).fixedSize()
+                    verificationLabels(compact: true)
                 }
                 .font(.callout)
                 .foregroundStyle(PicWingTheme.muted)
@@ -331,19 +332,19 @@ private struct ProviderRowCard: View {
 
             HStack(spacing: 8) {
                 if !isActive {
-                    Button("设为默认", action: onActivate)
+                    Button(L("设为默认"), action: onActivate)
                         .buttonStyle(ActionButtonStyle())
-                        .accessibilityLabel("将\(provider.name)设为默认图床")
+                        .accessibilityLabel(L("将%@设为默认图床", provider.name))
                 }
-                Button("编辑", action: onEdit)
+                Button(L("编辑"), action: onEdit)
                     .buttonStyle(ActionButtonStyle())
-                    .accessibilityLabel("编辑图床\(provider.name)")
+                    .accessibilityLabel(L("编辑图床%@", provider.name))
                 Button(role: .destructive, action: onDelete) {
                     Image(systemName: "trash")
                 }
                 .buttonStyle(ActionButtonStyle(emphasis: .quiet))
-                .help("删除图床")
-                .accessibilityLabel("删除图床\(provider.name)")
+                .help(L("删除图床"))
+                .accessibilityLabel(L("删除图床%@", provider.name))
             }
         }
         .padding(14)
@@ -361,14 +362,36 @@ private struct ProviderRowCard: View {
         .onHover { isHovering = $0 }
     }
 
+    private func verificationLabels(compact: Bool) -> some View {
+        HStack(spacing: 10) {
+            if let date = provider.lastVerifiedAt {
+                let full = PicWingFormatting.dateTime(date)
+                let short = date.formatted(.dateTime.locale(PicWingLocalization.locale).year().month(.twoDigits).day(.twoDigits))
+                Label(L("上次验证 %@", compact ? short : full), systemImage: "checkmark.circle")
+                    .help(L("上次验证 %@", full))
+            } else {
+                Label(L("尚未验证"), systemImage: "questionmark.circle")
+                    .help(L("还没有通过测试图验证写入和公开读取。"))
+            }
+            if hasSecret {
+                let keychain = Label(L("钥匙串"), systemImage: "key.fill")
+                if compact {
+                    keychain.labelStyle(.iconOnly).help(L("钥匙串"))
+                } else {
+                    keychain
+                }
+            }
+        }
+    }
+
     private var subtitle: String {
         switch provider.kind {
         case .s3:
-            guard let s3 = provider.s3 else { return "S3 配置不完整" }
+            guard let s3 = provider.s3 else { return L("S3 配置不完整") }
             let address = s3.customDomain.flatMap { $0.isEmpty ? nil : $0 } ?? s3.endpoint
             return "\(s3.bucket) · \(address)"
         case .github:
-            guard let github = provider.github else { return "GitHub 配置不完整" }
+            guard let github = provider.github else { return L("GitHub 配置不完整") }
             let prefix = github.pathPrefix.isEmpty ? "" : "/\(github.pathPrefix)"
             return "\(github.repo) (\(github.branch))\(prefix)"
         }
@@ -437,7 +460,7 @@ private struct ProviderEditorSheet: View {
                     size: 28
                 )
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(isNew ? "新增图床" : "编辑图床")
+                    Text(isNew ? L("新增图床") : L("编辑图床"))
                         .font(.title3.bold())
                     Text(selectedPreset?.title ?? provider.kind.displayName)
                         .font(.callout)
@@ -445,7 +468,7 @@ private struct ProviderEditorSheet: View {
                 }
                 Spacer()
                 if provider.kind == .s3 && isNew {
-                    Menu("切换服务商") {
+                    Menu(L("切换服务商")) {
                         ForEach(S3ProviderPreset.allCases) { preset in
                             Button(preset.title) { applyPreset(preset) }
                         }
@@ -482,24 +505,24 @@ private struct ProviderEditorSheet: View {
             Divider()
 
             HStack {
-                Button("只测连接") { runTest(.connection) }
+                Button(L("只测连接")) { runTest(.connection) }
                     .buttonStyle(ActionButtonStyle())
                     .disabled(activeTest != nil)
                 Button {
                     runTest(.upload)
                 } label: {
-                    Label("上传测试图并验证", systemImage: "arrow.up.to.line")
+                    Label(L("上传测试图并验证"), systemImage: "arrow.up.to.line")
                 }
                 .buttonStyle(ActionButtonStyle(emphasis: verifiedAt == nil ? .primary : .secondary))
                 .disabled(activeTest != nil)
-                .help("向当前图床写入一张测试图片，并检查公开链接。")
+                .help(L("向当前图床写入一张测试图片，并检查公开链接。"))
                 Spacer()
-                Button("取消") {
+                Button(L("取消")) {
                     dismiss()
                 }
                 .buttonStyle(ActionButtonStyle(emphasis: .quiet))
                 .keyboardShortcut(.cancelAction)
-                Button(verifiedAt == nil ? "保存为未验证" : "保存配置") {
+                Button(verifiedAt == nil ? L("保存为未验证") : L("保存配置")) {
                     save()
                 }
                 .buttonStyle(ActionButtonStyle(emphasis: verifiedAt == nil ? .secondary : .primary))
@@ -529,11 +552,11 @@ private struct ProviderEditorSheet: View {
                     if provider.kind == .s3 {
                         if !hasRegionalEndpoint { endpointField }
                         formField(.region) {
-                            TextField("地域（Region）", text: regionBinding, prompt: Text(selectedPreset?.defaultRegion ?? "us-east-1"))
+                            TextField(L("地域（Region）"), text: regionBinding, prompt: Text(selectedPreset?.defaultRegion ?? "us-east-1"))
                                 .focused($focusedField, equals: .region)
                         }
                         formField(.bucket) {
-                            TextField("存储桶（Bucket）", text: s3.bucket, prompt: Text("my-images"))
+                            TextField(L("存储桶（Bucket）"), text: s3.bucket, prompt: Text("my-images"))
                                 .focused($focusedField, equals: .bucket)
                         }
                         if requiresPublicDomain { domainField }
@@ -543,26 +566,26 @@ private struct ProviderEditorSheet: View {
                         }
                     } else {
                         formField(.repository) {
-                            TextField("仓库", text: github.repo, prompt: Text("owner/repo"))
+                            TextField(L("仓库"), text: github.repo, prompt: Text("owner/repo"))
                                 .focused($focusedField, equals: .repository)
                         }
                         formField(.branch) {
-                            TextField("分支", text: github.branch, prompt: Text("main"))
+                            TextField(L("分支"), text: github.branch, prompt: Text("main"))
                                 .focused($focusedField, equals: .branch)
                         }
                     }
                     secretField
                 } header: {
-                    Text("必填信息")
+                    Text(L("必填信息"))
                 } footer: {
-                    Text(isNew ? "密钥保存在macOS钥匙串。" : "密钥保存在macOS钥匙串。留空可继续使用原密钥。")
+                    Text(isNew ? L("密钥保存在macOS钥匙串。") : L("密钥保存在macOS钥匙串。留空可继续使用原密钥。"))
                         .font(.callout)
                         .foregroundStyle(PicWingTheme.muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 Section {
-                    DisclosureGroup("高级设置", isExpanded: $showsAdvanced) {
+                    DisclosureGroup(L("高级设置"), isExpanded: $showsAdvanced) {
                         advancedFields
                     }
                     .disclosureGroupStyle(ExpandableRowStyle())
@@ -580,16 +603,16 @@ private struct ProviderEditorSheet: View {
     @ViewBuilder
     private var advancedFields: some View {
         formField(.name) {
-            TextField("显示名称", text: nameBinding).focused($focusedField, equals: .name)
+            TextField(L("显示名称"), text: nameBinding).focused($focusedField, equals: .name)
         }
         if provider.kind == .s3 {
             if hasRegionalEndpoint { endpointField }
-            Toggle("使用 Path-Style", isOn: s3.pathStyle)
+            Toggle(L("使用 Path-Style"), isOn: s3.pathStyle)
             if !requiresPublicDomain, let hint = selectedPreset?.hint {
                 Text(hint).font(.callout).foregroundStyle(PicWingTheme.muted)
             }
         } else {
-            TextField("仓库路径前缀（可选）", text: github.pathPrefix, prompt: Text("images"))
+            TextField(L("仓库路径前缀（可选）"), text: github.pathPrefix, prompt: Text("images"))
         }
         if !requiresPublicDomain { domainField }
     }
@@ -603,14 +626,14 @@ private struct ProviderEditorSheet: View {
     private var domainField: some View {
         formField(.domain) {
             TextField(
-                requiresPublicDomain ? "公开访问地址（必填）" : "公开访问地址 / CDN（可选）",
+                requiresPublicDomain ? L("公开访问地址（必填）") : L("公开访问地址 / CDN（可选）"),
                 text: optionalStringBinding(provider.kind == .s3 ? s3.customDomain : github.customDomain),
                 prompt: Text(verbatim: "https://cdn.example.com")
             )
             .focused($focusedField, equals: .domain)
             Text(requiresPublicDomain
-                 ? "Endpoint用于上传。请填写读者能直接打开的自定义域名或r2.dev地址。"
-                 : "读者通过此地址打开图片。私有存储需要可匿名读取的地址。")
+                 ? L("Endpoint用于上传。请填写读者能直接打开的自定义域名或r2.dev地址。")
+                 : L("读者通过此地址打开图片。私有存储需要可匿名读取的地址。"))
                 .font(.callout)
                 .foregroundStyle(PicWingTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -641,7 +664,7 @@ private struct ProviderEditorSheet: View {
                     Image(systemName: revealSecret ? "eye.slash" : "eye")
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel(revealSecret ? "隐藏密钥" : "显示密钥")
+                .accessibilityLabel(revealSecret ? L("隐藏密钥") : L("显示密钥"))
             }
         }
     }
@@ -686,18 +709,18 @@ private struct ProviderEditorSheet: View {
             if let activeTest {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text(testUploadStageLabel ?? (activeTest == .connection ? "正在测试连接…" : "正在准备测试图…"))
+                    Text(testUploadStageLabel ?? (activeTest == .connection ? L("正在测试连接…") : L("正在准备测试图…")))
                 }
             } else if let outcome = testUpload {
                 HStack {
                     if outcome.linkWarning == nil {
-                        Label("测试图已写入，公开链接可读取", systemImage: "checkmark.circle.fill")
+                        Label(L("测试图已写入，公开链接可读取"), systemImage: "checkmark.circle.fill")
                             .foregroundStyle(PicWingTheme.success)
                         Spacer()
-                        Button("复制Markdown") { appState.copyText(outcome.formattedOutput, label: "Markdown") }
+                        Button(L("复制Markdown")) { appState.copyText(outcome.formattedOutput, label: "Markdown") }
                             .buttonStyle(ActionButtonStyle())
                     } else {
-                        Label("测试图已写入，公开读取未通过", systemImage: "exclamationmark.triangle.fill")
+                        Label(L("测试图已写入，公开读取未通过"), systemImage: "exclamationmark.triangle.fill")
                             .foregroundStyle(PicWingTheme.attention)
                     }
                 }
@@ -705,7 +728,7 @@ private struct ProviderEditorSheet: View {
                 let prefix = normalizedProvider().github?.pathPrefix.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? ""
                 let key = prefix.isEmpty ? outcome.objectKey : prefix + "/" + outcome.objectKey
                 HStack {
-                    Text("测试图路径")
+                    Text(L("测试图路径"))
                     Text(key)
                         .font(.system(size: 12, design: .monospaced))
                         .lineLimit(2)
@@ -714,7 +737,7 @@ private struct ProviderEditorSheet: View {
                         .textSelection(.enabled)
                         .help(key)
                     Spacer()
-                    Button("复制路径") { appState.copyText(key, label: "测试图路径") }
+                    Button(L("复制路径")) { appState.copyText(key, label: L("测试图路径")) }
                         .buttonStyle(ActionButtonStyle())
                 }
             } else {
@@ -726,14 +749,14 @@ private struct ProviderEditorSheet: View {
                         testDetails(testMessage)
                     }
                 } else if let verifiedAt {
-                    Label("上次验证写入和公开读取 \(verifiedAt, format: .dateTime.year().month().day().hour().minute())",
+                    Label(L("上次验证写入和公开读取 %@", PicWingFormatting.dateTime(verifiedAt)),
                           systemImage: "checkmark.circle")
                 } else {
                     Text(provider.kind == .s3
-                         ? "连接测试会尝试列出桶内文件。只有写入权限时，可直接上传测试图。"
-                         : "连接测试只检查仓库是否可访问。建议上传测试图，确认能写入目标分支。")
+                         ? L("连接测试会尝试列出桶内文件。只有写入权限时，可直接上传测试图。")
+                         : L("连接测试只检查仓库是否可访问。建议上传测试图，确认能写入目标分支。"))
                 }
-                Text("测试图会保留在图床中。PicWing会匿名检查公开链接，你可以在图床中删除测试图。")
+                Text(L("测试图会保留在图床中。PicWing会匿名检查公开链接，你可以在图床中删除测试图。"))
                     .foregroundStyle(PicWingTheme.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -835,10 +858,10 @@ private struct ProviderEditorSheet: View {
                     let success = try await appState.testProvider(snapshot, secret: secretSnapshot)
                     guard !Task.isCancelled else { return }
                     testSucceeded = success
-                    testMessage = success ? "连接正常。请上传测试图验证写入和公开读取。" : "连接失败"
+                    testMessage = success ? L("连接正常。请上传测试图验证写入和公开读取。") : L("连接失败")
                 case .upload:
                     let result = try await appState.uploadProviderTestImage(snapshot, secret: secretSnapshot) { @MainActor stage in
-                        testUploadStageLabel = stage == .uploading ? "正在写入测试图…" : "正在检查公开链接…"
+                        testUploadStageLabel = stage == .uploading ? L("正在写入测试图…") : L("正在检查公开链接…")
                     }
                     guard !Task.isCancelled else { return }
                     testUpload = result
@@ -848,10 +871,11 @@ private struct ProviderEditorSheet: View {
                 guard !Task.isCancelled else { return }
                 testSucceeded = false
                 if action == .upload { verifiedAt = nil }
-                let title = action == .upload ? "写入测试图失败。" : "连接测试失败。"
+                let title = action == .upload ? L("写入测试图失败。") : L("连接测试失败。")
                 let hint = action == .connection && provider.kind == .s3
-                    ? "如果密钥只有写入权限，请直接上传测试图。" : ""
-                testMessage = title + hint + error.localizedDescription
+                    ? L("如果密钥只有写入权限，请直接上传测试图。") : ""
+                testMessage = [title, hint, error.localizedDescription].filter { !$0.isEmpty }
+                    .joined(separator: PicWingLocalization.isEnglish ? " " : "")
             }
         }
     }
@@ -924,41 +948,41 @@ private struct ProviderEditorSheet: View {
     private func validate() -> ValidationIssue? {
         let normalized = normalizedProvider()
         if normalized.name.isEmpty {
-            return ValidationIssue(.name, "请输入显示名称。")
+            return ValidationIssue(.name, L("请输入显示名称。"))
         }
         switch normalized.kind {
         case .s3:
-            guard let config = normalized.s3 else { return ValidationIssue(.endpoint, "请填写S3配置。") }
+            guard let config = normalized.s3 else { return ValidationIssue(.endpoint, L("请填写S3配置。")) }
             if config.region.isEmpty || (generatesEndpoint && selectedPreset?.endpoint(forRegion: config.region) == nil) {
-                return ValidationIssue(.region, "请输入有效的地域代码，例如 cn-hangzhou。")
+                return ValidationIssue(.region, L("请输入有效的地域代码，例如 cn-hangzhou。"))
             }
             if !isValidHTTPURL(config.endpoint) {
-                return ValidationIssue(.endpoint, "请填写HTTP或HTTPS地址，不含凭据、查询参数或片段。")
+                return ValidationIssue(.endpoint, L("请填写HTTP或HTTPS地址，不含凭据、查询参数或片段。"))
             }
-            if config.bucket.isEmpty { return ValidationIssue(.bucket, "请输入存储桶名称。") }
+            if config.bucket.isEmpty { return ValidationIssue(.bucket, L("请输入存储桶名称。")) }
             if requiresPublicDomain && (config.customDomain ?? "").isEmpty {
-                return ValidationIssue(.domain, "请填写可公开访问的R2自定义域名或r2.dev地址。")
+                return ValidationIssue(.domain, L("请填写可公开访问的R2自定义域名或r2.dev地址。"))
             }
             if requiresPublicDomain, let domain = config.customDomain,
                URL(string: domain.contains("://") ? domain : "https://" + domain)?.host?.lowercased()
                 .hasSuffix(".r2.cloudflarestorage.com") == true {
-                return ValidationIssue(.domain, "这是R2上传地址。请改用自定义域名或r2.dev地址。")
+                return ValidationIssue(.domain, L("这是R2上传地址。请改用自定义域名或r2.dev地址。"))
             }
-            if config.accessKeyID.isEmpty { return ValidationIssue(.accessKey, "请输入Access Key ID。") }
+            if config.accessKeyID.isEmpty { return ValidationIssue(.accessKey, L("请输入Access Key ID。")) }
         case .github:
-            guard let config = normalized.github else { return ValidationIssue(.repository, "请填写GitHub仓库配置。") }
+            guard let config = normalized.github else { return ValidationIssue(.repository, L("请填写GitHub仓库配置。")) }
             let repositoryParts = config.repo.split(separator: "/", omittingEmptySubsequences: false)
             if repositoryParts.count != 2 || repositoryParts.contains(where: \.isEmpty) {
-                return ValidationIssue(.repository, "请输入owner/repo格式的仓库名称。")
+                return ValidationIssue(.repository, L("请输入owner/repo格式的仓库名称。"))
             }
-            if config.branch.isEmpty { return ValidationIssue(.branch, "请输入分支名称。") }
+            if config.branch.isEmpty { return ValidationIssue(.branch, L("请输入分支名称。")) }
         }
         let domain = normalized.kind == .s3 ? normalized.s3?.customDomain : normalized.github?.customDomain
         if let domain, !domain.isEmpty, !isValidHTTPURL(domain, allowMissingScheme: true) {
-            return ValidationIssue(.domain, "请填写域名或URL，不含凭据、查询参数或片段。")
+            return ValidationIssue(.domain, L("请填写域名或URL，不含凭据、查询参数或片段。"))
         }
         if suppliedSecret.isEmpty && isNew {
-            return ValidationIssue(.secret, "请输入\(secretFieldTitle)。")
+            return ValidationIssue(.secret, L("请输入%@。", secretFieldTitle))
         }
         return nil
     }

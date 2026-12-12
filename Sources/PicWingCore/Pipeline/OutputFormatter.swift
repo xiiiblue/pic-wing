@@ -17,7 +17,9 @@ public enum OutputFormat: String, Codable, Sendable, CaseIterable, Identifiable 
 }
 
 public enum OutputFormatter {
-    public static func format(url: URL, filename: String, format: OutputFormat) -> String {
+    public static func format(url: URL, filename: String, format: OutputFormat,
+                              useFilenameAsAltText: Bool = true) -> String {
+        let filename = useFilenameAsAltText ? filename : ""
         let urlString = url.absoluteString
         switch format {
         case .markdown:

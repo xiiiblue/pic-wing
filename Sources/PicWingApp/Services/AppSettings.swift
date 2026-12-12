@@ -34,6 +34,7 @@ extension AppState {
     }
 
     func refreshStoredSecrets() {
+        guard !isDemo else { return }
         secretCheckTask?.cancel()
         let accounts = Set(configuration.providers.map(\.secretAccount))
         let store = keychain
@@ -47,7 +48,7 @@ extension AppState {
     }
 
     func saveProvider(_ provider: ProviderConfiguration, secret: String) throws {
-        guard configurationLoaded else { throw ConfigurationStoreError.unreadable }
+        guard configurationLoaded, !isDemo else { throw ConfigurationStoreError.unreadable }
         var provider = provider
         let existingSecret = try keychain.readSecret(account: provider.secretAccount)
         let oldAccount = provider.secretAccount
@@ -81,7 +82,7 @@ extension AppState {
             do {
                 try keychain.deleteSecret(account: oldAccount)
             } catch {
-                showToast(.error, message: "图床已保存，旧密钥未清理。" + error.localizedDescription)
+                showToast(.error, message: L("图床已保存，旧密钥未清理。") + error.localizedDescription)
             }
         }
     }
@@ -100,6 +101,7 @@ extension AppState {
     }
 
     func testProvider(_ providerConfiguration: ProviderConfiguration, secret: String?) async throws -> Bool {
+        guard !isDemo else { throw AppStateError.serverStopped }
         let provider = try RuntimeProviderFactory.makeProvider(
             from: providerConfiguration, keychain: keychain, secretOverride: secret
         )
@@ -109,19 +111,22 @@ extension AppState {
     func uploadProviderTestImage(
         _ configuration: ProviderConfiguration, secret: String?, onStage: @escaping @Sendable (UploadStage) async -> Void
     ) async throws -> UploadOutcome {
+        guard !isDemo else { throw AppStateError.serverStopped }
         let provider = try RuntimeProviderFactory.makeProvider(
             from: configuration, keychain: keychain, secretOverride: secret
         )
         return try await UploadService(provider: provider).upload(
             data: Self.testImage, originalFilename: Self.testImageFilename,
-            options: UploadOptions(namingTemplate: "picwing-test/{filename}-{uuid}.{ext}"), onStage: onStage
+            options: UploadOptions(namingTemplate: "picwing-test/{filename}-{uuid}.{ext}",
+                                   useFilenameAsAltText: self.configuration.useFilenameAsAltText),
+            onStage: onStage
         )
     }
 
     func applyHotKeySettings() {
         hotKeyError = nil
         hotKeyManager.unregister()
-        guard configuration.globalHotKeyEnabled else { return }
+        guard !isDemo, !usesPrivateClipboard, configuration.globalHotKeyEnabled else { return }
         do {
             try hotKeyManager.register { [weak self] in
                 Task { @MainActor in
@@ -129,23 +134,23 @@ extension AppState {
                 }
             }
         } catch {
-            configuration.globalHotKeyEnabled = false
             hotKeyError = error.localizedDescription
         }
     }
 
     func syncLoginItem() {
-        guard configurationLoaded, Bundle.main.bundleURL.pathExtension == "app" else { return }
+        guard !isDevelopment, configurationLoaded, Bundle.main.bundleURL.pathExtension == "app" else { return }
         let enabled = LaunchAtLoginService.isEnabled
         if configuration.launchAtLoginEnabled != enabled { configuration.launchAtLoginEnabled = enabled }
     }
 
     func setLaunchAtLoginEnabled(_ enabled: Bool) {
+        guard !isDevelopment else { return }
         launchError = nil
         do {
             try LaunchAtLoginService.setEnabled(enabled)
             if enabled && !LaunchAtLoginService.isEnabled {
-                launchError = "请在系统设置的登录项中允许PicWing启动。"
+                launchError = L("请在系统设置的登录项中允许PicWing启动。")
             }
         } catch {
             launchError = error.localizedDescription
@@ -159,7 +164,7 @@ extension AppState {
     }
 
     private func saveConfiguration(_ updated: AppConfiguration) throws {
-        guard configurationLoaded else { throw ConfigurationStoreError.unreadable }
+        guard configurationLoaded, !isDemo else { throw ConfigurationStoreError.unreadable }
         try preferences.saveNow(updated, to: configurationStore)
         preferenceRevision += 1
         preferenceSaveTask?.cancel()
@@ -171,7 +176,7 @@ extension AppState {
     }
 
     func persistConfiguration() {
-        guard configurationLoaded, !updatingSavedConfiguration else { return }
+        guard configurationLoaded, !isDemo, !updatingSavedConfiguration else { return }
         preferenceRevision += 1
         let revision = preferenceRevision
         preferenceSaveTask?.cancel()

@@ -79,13 +79,13 @@ public enum ImageProcessingError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .emptyData: return "图片数据为空"
-        case .unsupportedImageData: return "无法识别图片格式"
-        case .cannotDecodeImage: return "无法解码图片"
-        case .cannotEncodeImage: return "无法编码图片"
-        case .webPNotSupported: return "当前系统不支持编码 WebP"
-        case .imageTooLarge: return "图片像素过多（最多 8000 万像素）"
-        case .cannotRemoveGPS: return "无法无损移除这张图片的GPS信息，已停止上传。请先移除位置，或确认可以公开位置后关闭移除选项。"
+        case .emptyData: return L("图片数据为空")
+        case .unsupportedImageData: return L("无法识别图片格式")
+        case .cannotDecodeImage: return L("无法解码图片")
+        case .cannotEncodeImage: return L("无法编码图片")
+        case .webPNotSupported: return L("当前系统不支持编码 WebP")
+        case .imageTooLarge: return L("图片像素过多（最多 8000 万像素）")
+        case .cannotRemoveGPS: return L("无法无损移除这张图片的GPS信息，已停止上传。请先移除位置，或确认可以公开位置后关闭移除选项。")
         }
     }
 }

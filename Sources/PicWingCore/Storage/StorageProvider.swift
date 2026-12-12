@@ -10,7 +10,14 @@ public protocol StorageProvider: Sendable {
 }
 
 public extension StorageProvider {
-    func validatePublicURL(_ url: URL) async throws {}
+    /// 服务商必须主动选择如何匿名验证。缺省时既不把链接视为有效，也不擅自向返回的地址发送请求。
+    func validatePublicURL(_ url: URL) async throws {
+        throw PublicURLValidationUnavailable()
+    }
+}
+
+public struct PublicURLValidationUnavailable: LocalizedError, Sendable {
+    public var errorDescription: String? { LinkWarningCode.validationUnavailable.message }
 }
 
 public enum StorageProviderError: Error, LocalizedError, Equatable {
@@ -24,20 +31,20 @@ public enum StorageProviderError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .invalidConfiguration(let message):
-            return "图床配置无效：\(message)"
+            return L("图床配置无效：%@", message)
         case .missingSecret(let message):
-            return "缺少密钥：\(message)"
+            return L("缺少密钥：%@", message)
         case .invalidResponse(let statusCode, let body):
             if body.isEmpty {
-                return "远端服务返回 HTTP \(statusCode)"
+                return L("远端服务返回 HTTP %@", statusCode)
             }
-            return "远端服务返回 HTTP \(statusCode)：\(body)"
+            return L("远端服务返回 HTTP %@：%@", statusCode, body)
         case .invalidEndpoint(let endpoint):
-            return "Endpoint 无效：\(endpoint)"
+            return L("Endpoint 无效：%@", endpoint)
         case .unreadableImageURL:
-            return "公开地址没有返回图片。请检查图床的公开访问权限或 CDN 地址。"
+            return L("公开地址没有返回图片。请检查图床的公开访问权限或 CDN 地址。")
         case .objectAlreadyExists:
-            return "图床上已存在同名图片。请先检查历史记录或图床中的文件。"
+            return L("图床上已存在同名图片。请先检查历史记录或图床中的文件。")
         }
     }
 }
@@ -146,7 +153,7 @@ public enum PublicImageURLValidator {
 enum HTTPResponseValidator {
     static func validate(_ response: URLResponse, data: Data, allowedStatusCodes: ClosedRange<Int> = 200...299) throws {
         guard let httpResponse = response as? HTTPURLResponse else {
-            throw StorageProviderError.invalidResponse(statusCode: -1, body: "非 HTTP 响应")
+            throw StorageProviderError.invalidResponse(statusCode: -1, body: L("非 HTTP 响应"))
         }
         guard allowedStatusCodes.contains(httpResponse.statusCode) else {
             let body = String(data: data.prefix(1024), encoding: .utf8)?
@@ -166,11 +173,11 @@ enum PublicImageURLBuilder {
               let scheme = components.scheme?.lowercased(), ["https", "http"].contains(scheme),
               components.host?.isEmpty == false, components.user == nil, components.password == nil,
               components.query == nil, components.fragment == nil else {
-            throw StorageProviderError.invalidConfiguration("公开访问地址应是域名或路径前缀，不能含有凭据、查询参数或片段")
+            throw StorageProviderError.invalidConfiguration(L("公开访问地址应是域名或路径前缀，不能含有凭据、查询参数或片段"))
         }
         components.percentEncodedPath = S3CompatibleProvider.joinedEncodedPath(components.path + "/" + objectKey)
         guard let url = components.url else {
-            throw StorageProviderError.invalidConfiguration("公开访问地址无效")
+            throw StorageProviderError.invalidConfiguration(L("公开访问地址无效"))
         }
         return url
     }

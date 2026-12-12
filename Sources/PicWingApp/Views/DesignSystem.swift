@@ -119,7 +119,7 @@ struct ExpandableRowStyle: DisclosureGroupStyle {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(configuration.isExpanded ? "已展开" : "已折叠")
+            .accessibilityValue(configuration.isExpanded ? L("已展开") : L("已折叠"))
 
             if configuration.isExpanded {
                 configuration.content
@@ -139,11 +139,11 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
 
     var title: String {
         switch self {
-        case .providers: return "图床管理"
-        case .upload: return "上传与处理"
-        case .server: return "本地服务"
-        case .history: return "上传历史"
-        case .general: return "通用与安全"
+        case .providers: return L("图床管理")
+        case .upload: return L("上传与处理")
+        case .server: return L("本地服务")
+        case .history: return L("上传历史")
+        case .general: return L("通用与安全")
         }
     }
 
@@ -176,21 +176,21 @@ enum S3ProviderPreset: String, CaseIterable, Identifiable {
         switch self {
         case .cloudflareR2: return "Cloudflare R2"
         case .awsS3: return "AWS S3"
-        case .aliyunOSS: return "阿里云 OSS"
-        case .tencentCOS: return "腾讯云 COS"
+        case .aliyunOSS: return L("阿里云 OSS")
+        case .tencentCOS: return L("腾讯云 COS")
         case .minio: return "MinIO"
-        case .custom: return "自定义 S3"
+        case .custom: return L("自定义 S3")
         }
     }
 
     var shortTagline: String {
         switch self {
-        case .cloudflareR2: return "Cloudflare 对象存储"
-        case .awsS3: return "使用 AWS IAM 凭据"
-        case .aliyunOSS: return "使用 OSS 的 S3 端点"
-        case .tencentCOS: return "使用 COS 的兼容端点"
-        case .minio: return "自建对象存储"
-        case .custom: return "自填 S3 兼容端点"
+        case .cloudflareR2: return L("Cloudflare 对象存储")
+        case .awsS3: return L("使用 AWS IAM 凭据")
+        case .aliyunOSS: return L("使用 OSS 的 S3 端点")
+        case .tencentCOS: return L("使用 COS 的兼容端点")
+        case .minio: return L("自建对象存储")
+        case .custom: return L("自填 S3 兼容端点")
         }
     }
 
@@ -198,10 +198,10 @@ enum S3ProviderPreset: String, CaseIterable, Identifiable {
         switch self {
         case .cloudflareR2: return "Cloudflare R2"
         case .awsS3: return "AWS S3"
-        case .aliyunOSS: return "阿里云 OSS"
-        case .tencentCOS: return "腾讯云 COS"
+        case .aliyunOSS: return L("阿里云 OSS")
+        case .tencentCOS: return L("腾讯云 COS")
         case .minio: return "MinIO"
-        case .custom: return "S3 图床"
+        case .custom: return L("S3 图床")
         }
     }
 
@@ -279,12 +279,12 @@ enum S3ProviderPreset: String, CaseIterable, Identifiable {
 
     var hint: String {
         switch self {
-        case .cloudflareR2: return "Region 保持 auto，建议搭配自定义公开访问域名或 R2.dev。"
-        case .awsS3: return "请确保 IAM 密钥具备目标 Bucket 的 PutObject 与 ListBucket 权限。"
-        case .aliyunOSS: return "请使用 s3.oss-<region>.aliyuncs.com 兼容端点，并关闭 Path-Style。"
-        case .tencentCOS: return "使用 cos.<region>.myqcloud.com 兼容端点，可搭配 CDN 加速域名。"
-        case .minio: return "自建 MinIO 通常需要开启 Path-Style。"
-        case .custom: return "适用于任意支持 AWS Signature Version 4 的对象存储服务。"
+        case .cloudflareR2: return L("Region 保持 auto，建议搭配自定义公开访问域名或 R2.dev。")
+        case .awsS3: return L("上传需要s3:PutObject。「只测连接」会列出对象，需要s3:ListBucket。验证公开链接时会匿名读取图片。")
+        case .aliyunOSS: return L("请使用 s3.oss-<region>.aliyuncs.com 兼容端点，并关闭 Path-Style。")
+        case .tencentCOS: return L("使用 cos.<region>.myqcloud.com 兼容端点，可搭配 CDN 加速域名。")
+        case .minio: return L("自建 MinIO 通常需要开启 Path-Style。")
+        case .custom: return L("适用于任意支持 AWS Signature Version 4 的对象存储服务。")
         }
     }
 
@@ -449,7 +449,7 @@ struct SlidingFormatSwitcher: View {
                 .strokeBorder(Color.primary.opacity(0.06), lineWidth: 0.5)
         )
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("复制格式")
+        .accessibilityLabel(L("复制格式"))
     }
 }
 
@@ -523,9 +523,10 @@ struct CodeBlockView: View {
                 HStack(spacing: 4) {
                     Image(systemName: copied ? "checkmark" : "doc.on.doc")
                         .font(.system(size: 12, weight: .semibold))
-                    Text(copied ? "已复制" : copyLabel)
+                    Text(copied ? L("已复制") : copyLabel)
                         .font(.system(size: 12, weight: .medium))
                 }
+                .fixedSize()
                 .foregroundStyle(copied ? PicWingTheme.success : .primary)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
@@ -550,13 +551,17 @@ struct CodeBlockView: View {
 }
 
 enum PicWingFormatting {
+    static func dateTime(_ date: Date) -> String {
+        date.formatted(.dateTime.locale(PicWingLocalization.locale).year().month().day().hour().minute())
+    }
+
     static func relativeDate(_ date: Date) -> String {
         let interval = Date().timeIntervalSince(date)
         if interval < 45 {
-            return "刚刚"
+            return L("刚刚")
         }
         let formatter = RelativeDateTimeFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.locale = PicWingLocalization.locale
         formatter.unitsStyle = .short
         return formatter.localizedString(for: date, relativeTo: Date())
     }

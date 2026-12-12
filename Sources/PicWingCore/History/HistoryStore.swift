@@ -9,7 +9,15 @@ public struct UploadRecord: Codable, Sendable, Equatable, Identifiable {
     public var providerName: String
     public var timestamp: Date
     public var localThumbnailData: Data?
-    public var linkWarning: String?
+    public var linkWarning: String? {
+        didSet { if linkWarning == nil { linkWarningCode = nil } }
+    }
+    public var linkWarningCode: LinkWarningCode?
+    public var localizedLinkWarning: String? {
+        guard let linkWarning, let message = linkWarningCode?.localizedMessage else { return linkWarning }
+        // 同语言保留具体错误信息，旧记录和未来版本的未知原因码保留原文。
+        return linkWarning.hasPrefix(message) ? linkWarning : message
+    }
     public var objectKey: String?
     public var storageIdentity: String?
     public var batchID: UUID?
@@ -21,7 +29,7 @@ public struct UploadRecord: Codable, Sendable, Equatable, Identifiable {
     // 永远按本机数据目录和记录ID找缩略图，不在索引中保存或信任绝对路径。
     private enum CodingKeys: String, CodingKey {
         case id, filename, remoteURL, formattedOutput, providerID, providerName, timestamp
-        case localThumbnailData, linkWarning, objectKey, storageIdentity, batchID, batchIndex
+        case localThumbnailData, linkWarning, linkWarningCode, objectKey, storageIdentity, batchID, batchIndex
         case originalRemoteURL, hasThumbnail
     }
 
@@ -35,6 +43,7 @@ public struct UploadRecord: Codable, Sendable, Equatable, Identifiable {
         timestamp: Date = Date(),
         localThumbnailData: Data? = nil,
         linkWarning: String? = nil,
+        linkWarningCode: LinkWarningCode? = nil,
         objectKey: String? = nil,
         storageIdentity: String? = nil,
         batchID: UUID? = nil,
@@ -49,6 +58,7 @@ public struct UploadRecord: Codable, Sendable, Equatable, Identifiable {
         self.timestamp = timestamp
         self.localThumbnailData = localThumbnailData
         self.linkWarning = linkWarning
+        self.linkWarningCode = linkWarningCode
         self.objectKey = objectKey
         self.storageIdentity = storageIdentity
         self.batchID = batchID

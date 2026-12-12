@@ -6,6 +6,17 @@ struct BatchList: View {
     @State private var retryID: UUID?
     @State private var confirmRetry = false
 
+    private var copyTitle: String {
+        app.batchUsableCount == 1 ? L("复制1个可用链接") : L("复制%@个可用链接", app.batchUsableCount)
+    }
+
+    private var retryTarget: String { app.retryProviderName ?? L("原图床") }
+
+    private var retryLabel: String {
+        if app.retryUploadCount == 1 { return L("重试到%@，共1张图片", retryTarget) }
+        return L("重试到%@，共%@张图片", retryTarget, app.retryUploadCount)
+    }
+
     var body: some View {
         VStack(spacing: 9) {
             if !app.isUploading {
@@ -17,16 +28,16 @@ struct BatchList: View {
                 .font(.callout.weight(.medium)).foregroundStyle(PicWingTheme.muted)
                 HStack(spacing: 6) {
                     if app.batchUsableCount > 0 {
-                        Button("复制\(app.batchUsableCount)个可用链接") { app.copyBatchLinks() }
+                        Button(copyTitle) { app.copyBatchLinks() }
                             .buttonStyle(ActionButtonStyle(emphasis: .primary))
                     }
                     if app.batchWarningCount > 0 {
-                        Button("复查链接") { app.recheckBatchLinks() }
+                        Button(L("复查链接")) { app.recheckBatchLinks() }
                             .disabled(!app.checkingHistoryLinks.isEmpty)
-                            .help("检查原地址。如已更换域名，请到上传历史确认新地址。")
+                            .help(L("检查原地址。如已更换域名，请到上传历史确认新地址。"))
                     }
                     if app.canRetryUpload {
-                        Button("重试\(app.retryUploadCount)张") {
+                        Button(L("重试%@张", app.retryUploadCount)) {
                             if app.retryNeedsConfirmation {
                                 retryID = app.currentBatchID
                                 confirmRetry = true
@@ -34,8 +45,8 @@ struct BatchList: View {
                                 app.retryFailedUploads()
                             }
                         }
-                        .accessibilityLabel("重试到\(app.retryProviderName ?? "原图床")，共\(app.retryUploadCount)张图片")
-                        .help("重试到\(app.retryProviderName ?? "原图床")")
+                        .accessibilityLabel(retryLabel)
+                        .help(L("重试到%@", retryTarget))
                     }
                     Spacer(minLength: 0)
                 }
@@ -44,7 +55,7 @@ struct BatchList: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     if app.uploadItems.isEmpty {
-                        Text(app.uploadSummary ?? "正在准备任务…").padding(14).textSelection(.enabled)
+                        Text(app.uploadSummary ?? L("正在准备任务…")).padding(14).textSelection(.enabled)
                     }
                     ForEach(app.uploadItems) { item in
                         BatchItem(item: item)
@@ -56,12 +67,12 @@ struct BatchList: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(PicWingTheme.surfaceFill, in: RoundedRectangle(cornerRadius: 12))
         }
-        .confirmationDialog("继续上传到原图床「\(app.retryProviderName ?? "")」？",
+        .confirmationDialog(L("继续上传到原图床「%@」？", app.retryProviderName ?? ""),
                             isPresented: $confirmRetry, titleVisibility: .visible) {
-            Button("上传到原图床") { app.retryFailedUploads(confirmed: true, batchID: retryID) }
-            Button("取消", role: .cancel) {}
+            Button(L("上传到原图床")) { app.retryFailedUploads(confirmed: true, batchID: retryID) }
+            Button(L("取消"), role: .cancel) {}
         } message: {
-            Text("当前默认图床为「\(app.configuration.activeProvider?.name ?? "未配置")」。本次仅重试未完成的图片。")
+            Text(L("当前默认图床为「%@」。本次仅重试未完成的图片。", app.configuration.activeProvider?.name ?? L("未配置")))
         }
     }
 }

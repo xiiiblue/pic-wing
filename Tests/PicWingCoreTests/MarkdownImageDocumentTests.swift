@@ -85,7 +85,7 @@ final class MarkdownImageDocumentTests: XCTestCase {
             _ = try await RemoteImageLoader.load(URL(string: "http://127.0.0.1:80/picture.png")!)
             XCTFail("本地地址不得进入网络下载阶段")
         } catch {
-            XCTAssertTrue(error.localizedDescription.contains("公网"))
+            XCTAssertEqual(error as? RemoteImageError, .nonPublicAddress)
         }
     }
 }

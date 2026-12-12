@@ -20,8 +20,8 @@ final class MarkdownSession: ObservableObject, Identifiable {
         var name: String {
             switch source {
             case .local(let url): return url.lastPathComponent
-            case .remote(let url): return url.lastPathComponent.isEmpty ? url.host ?? "网络图片" : url.lastPathComponent
-            case .unsupported: return "保留原文"
+            case .remote(let url): return url.lastPathComponent.isEmpty ? url.host ?? L("网络图片") : url.lastPathComponent
+            case .unsupported: return L("保留原文")
             }
         }
         var location: String {
@@ -32,7 +32,7 @@ final class MarkdownSession: ObservableObject, Identifiable {
                 components?.user = nil
                 components?.password = nil
                 components?.query = nil
-                return components?.string ?? url.host ?? "网络图片"
+                return components?.string ?? url.host ?? L("网络图片")
             case .unsupported(let info): return info
             }
         }
@@ -64,7 +64,7 @@ final class MarkdownSession: ObservableObject, Identifiable {
 
     func read(history: [UploadRecord]) async throws {
         let doc = try await MarkdownImageDocument.load(url)
-        guard doc.referenceCount > 0 else { throw AppStateError.markdownConversion("没有找到图片引用。") }
+        guard doc.referenceCount > 0 else { throw AppStateError.markdownConversion(L("没有找到图片引用。")) }
         guard doc.sources.count <= 100 else { throw AppStateError.tooManyImages }
         let hosted = Set(history.filter {
             $0.providerID == provider.id && $0.storageIdentity == provider.storageIdentity && $0.linkWarning == nil
@@ -134,9 +134,9 @@ extension AppState {
         guard acceptsNewUpload() else { return }
         guard configuration.activeProvider != nil else { return openSettings(section: .providers) }
         let panel = NSOpenPanel()
-        panel.title = "选择Markdown文档"
-        panel.message = "下一步可以查看图片来源和上传位置，确认后才会上传。"
-        panel.prompt = "预览图片清单"
+        panel.title = L("选择Markdown文档")
+        panel.message = L("下一步可以查看图片来源和上传位置，确认后才会上传。")
+        panel.prompt = L("预览图片清单")
         panel.allowedContentTypes = ["md", "markdown", "mdown", "mkd"].compactMap { UTType(filenameExtension: $0) }
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
@@ -170,16 +170,16 @@ extension AppState {
               let document = session.document, !session.selected.isEmpty else { return }
         guard let provider = saveOnly ? session.provider : configuration.providers.first(where: { $0.id == session.provider.id }),
               provider.storageIdentity == session.provider.storageIdentity else {
-            session.message = "原图床已删除或存储位置已变更，请重新选择文档。"
+            session.message = L("原图床已删除或存储位置已变更，请重新选择文档。")
             return
         }
         guard saveOnly || configuration.activeProvider?.id == provider.id else {
-            session.message = "默认图床已切换。请先切回「\(provider.name)」，或重新选择文档。"
+            session.message = L("默认图床已切换。请先切回「%@」，或重新选择文档。", provider.name)
             return
         }
         guard saveOnly || session.canContinue else { return }
-        guard FileManager.default.isWritableFile(atPath: session.url.deletingLastPathComponent().path) else {
-            session.message = "无法写入文档所在目录，请检查权限再试。"
+        guard isDemo || FileManager.default.isWritableFile(atPath: session.url.deletingLastPathComponent().path) else {
+            session.message = L("无法写入文档所在目录，请检查权限再试。")
             return
         }
         beginUpload(source: .markdown, provider: provider)
@@ -199,25 +199,28 @@ extension AppState {
                 if !saveOnly { try await self.transferMarkdown(session, provider: provider) }
                 try Task.checkCancellation()
                 guard !session.links.isEmpty else {
-                    throw AppStateError.markdownConversion("没有可用的新链接。请检查下方原因，再继续处理。")
+                    throw AppStateError.markdownConversion(L("没有可用的新链接。请检查下方原因，再继续处理。"))
                 }
                 guard session.needsSave else {
-                    throw AppStateError.markdownConversion("没有新增可用链接，已保留之前的副本。")
+                    throw AppStateError.markdownConversion(L("没有新增可用链接，已保留之前的副本。"))
                 }
                 session.phase = .saving
-                let copy = try await document.saveCopy(replacing: session.links)
+                if let demoDirectory {
+                    try FileManager.default.createDirectory(at: demoDirectory, withIntermediateDirectories: true)
+                }
+                let copy = try await document.saveCopy(replacing: session.links, in: demoDirectory)
                 session.output = copy
                 session.needsSave = false
                 let replaced = document.replacementCount(for: session.links)
                 let pending = document.referenceCount - replaced
                 self.markdownConversionResult = .init(fileURL: copy, replaced: replaced, pending: pending)
-                let summary = "已替换\(replaced)处引用，保留原文\(pending)处。"
+                let summary = L("已替换%@处引用，保留原文%@处。", replaced, pending)
                 session.message = summary
                 session.phase = .finished
                 self.uploadSummary = summary
                 self.showToast(pending > 0 ? .info : .success, message: summary, duration: 4)
                 self.setTransientFeedback(.success, duration: 2)
-                NotificationService.shared.send(title: "已另存\(copy.lastPathComponent)", body: summary)
+                NotificationService.shared.send(title: L("已另存%@", copy.lastPathComponent), body: summary)
             } catch {
                 self.markdownError(error, session)
             }
@@ -236,10 +239,10 @@ extension AppState {
                     await storeVerifiedLink(record)
                 }
                 session.links[source] = url
-                session.details[source] = "链接已通过检查"
+                session.details[source] = L("链接已通过检查")
                 session.needsSave = true
             } catch {
-                session.details[source] = "已写入，公开链接待检查。\(error.localizedDescription)"
+                session.details[source] = L("已写入，公开链接待检查。%@", error.localizedDescription)
             }
         }
         let rows = session.remaining
@@ -264,14 +267,14 @@ extension AppState {
     private func markdownError(_ error: Error, _ session: MarkdownSession) {
         if Task.isCancelled || error is CancellationError {
             session.phase = .cancelled
-            let text = "已取消，已写入\(session.written.count)张图片。"
+            let text = L("已取消，已写入%@张图片。", session.written.count)
             session.message = text
             uploadSummary = text
             showToast(.info, message: text)
             setTransientFeedback(.idle, duration: 0)
         } else {
             let message = session.phase == .saving
-                ? "无法保存副本，已保留上传结果。\(error.localizedDescription)" : error.localizedDescription
+                ? L("无法保存副本，已保留上传结果。%@", error.localizedDescription) : error.localizedDescription
             session.phase = .failed
             session.message = message
             uploadSummary = message

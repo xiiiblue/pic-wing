@@ -291,17 +291,17 @@ enum RemoteImageError: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch self {
-        case .invalidAddress: return "网络图片地址无效，或包含访问凭据。"
-        case .nonPublicAddress: return "网络图片需要可从公网访问的地址。"
-        case .unresolvedHost: return "无法解析图片域名。"
-        case .resolutionTimeout: return "解析图片域名超时。"
-        case .connectionFailed: return "无法连接图片服务器，已尝试可用地址。"
-        case .timeout: return "下载网络图片超时。"
-        case .tlsFailed: return "图片服务器的HTTPS连接或证书验证失败。"
-        case .invalidRedirect: return "图片链接的跳转无效、超过上限或降低了HTTPS安全性。"
-        case .imageTooLarge: return "网络图片超过50 MB。"
-        case .downloadFailed: return "下载网络图片失败，请检查网络与链接。"
-        case .httpStatus(let code): return "图片服务器返回HTTP \(code)。"
+        case .invalidAddress: return L("网络图片地址无效，或包含访问凭据。")
+        case .nonPublicAddress: return L("网络图片需要可从公网访问的地址。")
+        case .unresolvedHost: return L("无法解析图片域名。")
+        case .resolutionTimeout: return L("解析图片域名超时。")
+        case .connectionFailed: return L("无法连接图片服务器，已尝试可用地址。")
+        case .timeout: return L("下载网络图片超时。")
+        case .tlsFailed: return L("图片服务器的HTTPS连接或证书验证失败。")
+        case .invalidRedirect: return L("图片链接的跳转无效、超过上限或降低了HTTPS安全性。")
+        case .imageTooLarge: return L("网络图片超过50 MB。")
+        case .downloadFailed: return L("下载网络图片失败，请检查网络与链接。")
+        case .httpStatus(let code): return L("图片服务器返回HTTP %@。", code)
         }
     }
 }

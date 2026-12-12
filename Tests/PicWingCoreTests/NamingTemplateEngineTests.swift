@@ -2,6 +2,28 @@ import XCTest
 @testable import PicWingCore
 
 final class NamingTemplateEngineTests: XCTestCase {
+    func testUploadAndPreviewUseLocalGregorianDatesUnlessOverridden() throws {
+        let calendar = NamingTemplateEngine.defaultCalendar
+        XCTAssertEqual(calendar.identifier, .gregorian)
+        XCTAssertEqual(calendar.timeZone, .current)
+        let engine = NamingTemplateEngine()
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let id = UUID()
+        let template = "{year}/{month}/{day}/{uuid}.{ext}"
+        let preview = engine.render(template: template, originalFilename: "a.png", fileExtension: "png", date: date, uuid: id)
+        let upload = engine.renderUploadKey(template: template, originalFilename: "a.png", fileExtension: "png", date: date, uuid: id)
+        XCTAssertTrue(preview.hasPrefix("2023/11/"))
+        XCTAssertEqual(upload, preview)
+
+        var explicit = Calendar(identifier: .buddhist)
+        explicit.timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: 8 * 3600))
+        let custom = engine.renderUploadKey(template: template, originalFilename: "a.png", fileExtension: "png",
+                                            date: date, uuid: id, calendar: explicit)
+        XCTAssertTrue(custom.hasPrefix("2566/11/15/"))
+        XCTAssertEqual(custom, engine.render(template: template, originalFilename: "a.png", fileExtension: "png",
+                                             date: date, uuid: id, calendar: explicit))
+    }
+
     func testTemplatePlaceholdersAndSanitization() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0)!

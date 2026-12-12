@@ -3,6 +3,19 @@ import PicWingCore
 import SwiftUI
 
 @main
+enum Launcher {
+    @MainActor
+    static func main() {
+        if CommandLine.arguments.contains("--help") {
+            print("PicWing \(AppVersion.full)")
+            print("  --demo              " + L("演示模式使用模拟图床和独立剪贴板。"))
+            print("  --system-clipboard  " + L("开发版可显式启用系统剪贴板。"))
+            return
+        }
+        PicWingApp.main()
+    }
+}
+
 struct PicWingApp: App {
     @NSApplicationDelegateAdaptor(PicWingAppDelegate.self) private var appDelegate
 
@@ -13,7 +26,7 @@ struct PicWingApp: App {
         }
         .commands {
             CommandGroup(after: .appSettings) {
-                Button("打开上传面板") { appDelegate.openUploadPanel() }
+                Button(L("打开上传面板")) { appDelegate.openUploadPanel() }
             }
         }
     }

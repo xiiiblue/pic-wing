@@ -20,6 +20,10 @@ final class PicGoHTTPServerTests: XCTestCase {
         request.httpBody = nil
         let (_, explicit) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((explicit as? HTTPURLResponse)?.statusCode, 200)
+        request.httpBody = Data(" \t\r\n".utf8)
+        let (data, whitespace) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual((whitespace as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertTrue(try JSONDecoder().decode(PicGoUploadResponse.self, from: data).success)
         XCTAssertEqual(server.boundPort, port)
     }
 
@@ -53,7 +57,8 @@ final class PicGoHTTPServerTests: XCTestCase {
 
     func testPartialResultDoesNotAppearInPicGoSuccessList() async throws {
         let token = UUID().uuidString
-        let uploaded = PicGoUploadedItem(index: 1, url: "https://cdn.example.com/example.png", linkWarning: nil)
+        let uploaded = PicGoUploadedItem(index: 1, url: "https://cdn.example.com/example.png",
+                                         linkWarning: LinkWarningCode.networkError.message, linkWarningCode: .networkError)
         let server = PicGoHTTPServer(uploadToken: token) { _ in
             throw PicGoBatchUploadError(message: "部分上传失败", uploaded: [uploaded])
         }
@@ -71,6 +76,18 @@ final class PicGoHTTPServerTests: XCTestCase {
         XCTAssertFalse(response.success)
         XCTAssertEqual(response.result, [])
         XCTAssertEqual(response.uploaded, [uploaded])
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let items = try XCTUnwrap(json["uploaded"] as? [[String: Any]])
+        XCTAssertEqual(items.first?["linkWarningCode"] as? String, "networkError")
+        XCTAssertEqual(items.first?["linkWarning"] as? String, uploaded.linkWarning)
+    }
+
+    func testLegacyPicGoResponsesNeedNoWarningCode() throws {
+        let json = #"{"success":false,"result":[],"uploaded":[{"index":1,"url":"https://cdn.example.org/a.png","linkWarning":"Original"}]}"#
+        let response = try JSONDecoder().decode(PicGoUploadResponse.self, from: Data(json.utf8))
+        let item = try XCTUnwrap(response.uploaded?.first)
+        XCTAssertNil(item.linkWarningCode)
+        XCTAssertEqual(item.linkWarning, "Original")
     }
 
     func testUploadListRoundTripReturnsPicGoJSON() async throws {
@@ -170,13 +187,15 @@ extension PicGoHTTPServerTests {
         let port = try XCTUnwrap(server.boundPort)
 
         var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/heartbeat")!)
-        request.httpMethod = "POST"
-        let (data, response) = try await URLSession.shared.data(for: request)
-        let httpResponse = try XCTUnwrap(response as? HTTPURLResponse)
-        XCTAssertEqual(httpResponse.statusCode, 200)
-        XCTAssertNil(httpResponse.value(forHTTPHeaderField: "Access-Control-Allow-Origin"))
-        let decoded = try JSONDecoder().decode(PicGoHeartbeatResponse.self, from: data)
-        XCTAssertEqual(decoded, PicGoHeartbeatResponse(success: true, result: "alive"))
+        for method in ["GET", "POST"] {
+            request.httpMethod = method
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let httpResponse = try XCTUnwrap(response as? HTTPURLResponse)
+            XCTAssertEqual(httpResponse.statusCode, 200)
+            XCTAssertNil(httpResponse.value(forHTTPHeaderField: "Access-Control-Allow-Origin"))
+            let decoded = try JSONDecoder().decode(PicGoHeartbeatResponse.self, from: data)
+            XCTAssertEqual(decoded, PicGoHeartbeatResponse(success: true, result: "alive"))
+        }
     }
 
     func testEmptyListIsTreatedAsClipboardUploadForPicGoCompatibility() async throws {

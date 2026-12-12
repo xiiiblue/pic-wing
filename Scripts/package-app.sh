@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-VERSION="0.4.3"
-BUILD_NUMBER="7"
+VERSION="0.5.0"
+BUILD_NUMBER="8"
 UNIVERSAL_DMG=false
 BUILD_ARGS=(-c release)
 
@@ -38,6 +38,12 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 
 cp "$BIN_DIR/PicWing" "$MACOS_DIR/PicWing"
 chmod +x "$MACOS_DIR/PicWing"
+for language in en zh-Hans; do
+    source="$ROOT_DIR/Sources/PicWingCore/Resources/$language.lproj"
+    plutil -lint "$source/Localizable.strings"
+    mkdir "$RESOURCES_DIR/$language.lproj"
+    cp "$source/Localizable.strings" "$RESOURCES_DIR/$language.lproj/"
+done
 cp "$ROOT_DIR/LICENSE" "$RESOURCES_DIR/LICENSE"
 mkdir "$RESOURCES_DIR/Licenses"
 cp "$ROOT_DIR/.build/checkouts/swift-markdown/LICENSE.txt" "$RESOURCES_DIR/Licenses/Swift-Markdown-LICENSE.txt"
@@ -56,7 +62,12 @@ cat > "$CONTENTS_DIR/Info.plist" <<PLIST
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>zh_CN</string>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>zh-Hans</string>
+    </array>
     <key>CFBundleExecutable</key>
     <string>PicWing</string>
     <key>CFBundleIconFile</key>
@@ -87,6 +98,10 @@ PLIST
 
 codesign --force --sign - --timestamp=none "$APP_DIR"
 codesign --verify --deep --strict --all-architectures "$APP_DIR"
+
+# 使用实际交付的程序检查语言选择和资源查找，不能依赖.build中的资源。
+"$MACOS_DIR/PicWing" --help -AppleLanguages '(en)' | grep -q "Run a demo"
+"$MACOS_DIR/PicWing" --help -AppleLanguages '(zh-Hans)' | grep -q "演示模式"
 
 if "$UNIVERSAL_DMG"; then
     xcrun lipo -archs "$MACOS_DIR/PicWing" | tr ' ' '\n' | sort | diff - <(printf 'arm64\nx86_64\n')

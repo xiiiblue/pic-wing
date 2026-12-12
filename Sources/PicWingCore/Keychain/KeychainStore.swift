@@ -8,14 +8,20 @@ public enum KeychainStoreError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .unexpectedStatus(let status):
-            return "钥匙串操作失败（OSStatus \(status)）"
+            return L("钥匙串操作失败（OSStatus %@）", status)
         case .invalidData:
-            return "钥匙串中保存的数据格式无效"
+            return L("钥匙串中保存的数据格式无效")
         }
     }
 }
 
-public struct KeychainStore: Sendable {
+public protocol SecretStore: Sendable {
+    func saveSecret(_ secret: String, account: String) throws
+    func readSecret(account: String) throws -> String?
+    func deleteSecret(account: String) throws
+}
+
+public struct KeychainStore: SecretStore {
     public let service: String
 
     public init(service: String = "com.picwing.credentials") {

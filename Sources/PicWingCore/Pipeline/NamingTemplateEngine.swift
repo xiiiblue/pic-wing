@@ -3,15 +3,23 @@ import Foundation
 public struct NamingTemplateEngine: Sendable {
     public init() {}
 
+    /// 路径默认按本地时区的公历生成，切换界面语言或系统日历不会改变年份。
+    public static var defaultCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar
+    }
+
     public func renderUploadKey(
         template: String,
         originalFilename: String,
         fileExtension: String,
         date: Date,
-        uuid: UUID
+        uuid: UUID,
+        calendar: Calendar = NamingTemplateEngine.defaultCalendar
     ) -> String {
         let key = expanded(template: template, originalFilename: originalFilename,
-                           fileExtension: fileExtension, date: date, uuid: uuid, calendar: .current)
+                           fileExtension: fileExtension, date: date, uuid: uuid, calendar: calendar)
         let identifier = uuid.uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         var segments = key.replacingOccurrences(of: "\\", with: "/")
             .split(separator: "/").compactMap { sanitizePathSegment(String($0), limit: nil) }
@@ -38,7 +46,7 @@ public struct NamingTemplateEngine: Sendable {
         fileExtension: String,
         date: Date = Date(),
         uuid: UUID = UUID(),
-        calendar: Calendar = .current
+        calendar: Calendar = NamingTemplateEngine.defaultCalendar
     ) -> String {
         sanitizeObjectKey(expanded(template: template, originalFilename: originalFilename,
                                    fileExtension: fileExtension, date: date, uuid: uuid, calendar: calendar))

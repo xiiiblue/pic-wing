@@ -2,7 +2,18 @@ import PicWingCore
 import SwiftUI
 
 struct HistorySettingsView: View {
-    private enum Filter: String, CaseIterable { case all = "全部状态", usable = "可用", pending = "待检查" }
+    private enum Filter: CaseIterable, Hashable {
+        case all, usable, pending
+
+        var title: String {
+            switch self {
+            case .all: return L("全部状态")
+            case .usable: return L("可用")
+            case .pending: return L("待检查")
+            }
+        }
+    }
+
     @EnvironmentObject private var app: AppState
     @State private var search = ""
     @State private var providerID: String?
@@ -41,13 +52,13 @@ struct HistorySettingsView: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 15) {
                 HStack {
-                    SettingsPageTitle(title: "上传历史", subtitle: "本地保存最近\(HistoryStore.defaultLimit)条记录")
+                    SettingsPageTitle(title: L("上传历史"), subtitle: L("本地保存最近%@条记录", HistoryStore.defaultLimit))
                     Spacer()
-                    Picker("显示方式", selection: $isList) {
-                        Label("图库", systemImage: "square.grid.2x2").tag(false)
-                        Label("列表", systemImage: "list.bullet").tag(true)
+                    Picker(L("显示方式"), selection: $isList) {
+                        Label(L("图库"), systemImage: "square.grid.2x2").tag(false)
+                        Label(L("列表"), systemImage: "list.bullet").tag(true)
                     }.pickerStyle(.segmented).labelsHidden().labelStyle(.iconOnly).frame(width: 84)
-                    Button("清空历史", role: .destructive) { showClearConfirmation = true }
+                    Button(L("清空历史"), role: .destructive) { showClearConfirmation = true }
                         .buttonStyle(ActionButtonStyle()).disabled(app.history.isEmpty)
                 }
                 if !app.history.isEmpty {
@@ -59,7 +70,7 @@ struct HistorySettingsView: View {
                         Label(warning, systemImage: "exclamationmark.triangle")
                             .font(.callout).lineLimit(3).help(warning)
                         Spacer()
-                        Button("重试恢复") { Task { await app.recoverHistory() } }.disabled(app.isUploading)
+                        Button(L("重试恢复")) { Task { await app.recoverHistory() } }.disabled(app.isUploading)
                     }
                     .padding(10)
                     .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
@@ -94,10 +105,10 @@ struct HistorySettingsView: View {
         .onChange(of: batches.map(\.batchID)) { _, values in
             if let batchID, !values.contains(batchID) { self.batchID = nil }
         }
-        .confirmationDialog("清空所有本地上传历史？", isPresented: $showClearConfirmation, titleVisibility: .visible) {
-            Button("清空历史", role: .destructive) { app.clearHistory() }
-            Button("取消", role: .cancel) {}
-        } message: { Text("所有图床的本地记录和缩略图都将删除，云端图片仍保留。") }
+        .confirmationDialog(L("清空所有本地上传历史？"), isPresented: $showClearConfirmation, titleVisibility: .visible) {
+            Button(L("清空历史"), role: .destructive) { app.clearHistory() }
+            Button(L("取消"), role: .cancel) {}
+        } message: { Text(L("所有图床的本地记录和缩略图都将删除，云端图片仍保留。")) }
     }
 
     private var searchControls: some View {
@@ -105,46 +116,48 @@ struct HistorySettingsView: View {
         return HStack(spacing: 10) {
             HStack(spacing: 7) {
                 Image(systemName: "magnifyingglass").foregroundStyle(PicWingTheme.muted).accessibilityHidden(true)
-                TextField("搜索文件名、链接或图床", text: $search).textFieldStyle(.plain)
+                TextField(L("搜索文件名、链接或图床"), text: $search).textFieldStyle(.plain)
                 if !search.isEmpty {
                     Button { search = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain).accessibilityLabel("清除搜索")
+                        .buttonStyle(.plain).accessibilityLabel(L("清除搜索"))
                 }
             }
             .padding(.horizontal, 11).padding(.vertical, 8)
             .background(PicWingTheme.surfaceFill, in: RoundedRectangle(cornerRadius: 9))
-            Picker("图床筛选", selection: $providerID) {
-                Text("全部图床").tag(nil as String?)
+            Picker(L("图床筛选"), selection: $providerID) {
+                Text(L("全部图床")).tag(nil as String?)
                 ForEach(targets.keys.sorted(), id: \.self) { id in
                     let name = targets[id] ?? ""
                     let duplicate = targets.values.filter { $0 == name }.count > 1
                     Text(duplicate ? "\(name) · \(id.prefix(6))" : name).tag(Optional(id))
                 }
             }.labelsHidden().frame(width: 123)
-            Picker("状态筛选", selection: $filter) {
-                ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            Picker(L("状态筛选"), selection: $filter) {
+                ForEach(Filter.allCases, id: \.self) { Text($0.title).tag($0) }
             }.labelsHidden().frame(width: 100)
         }
     }
 
     private func resultControls(_ results: [UploadRecord]) -> some View {
         let count = results.filter { $0.linkWarning == nil }.count
+        let format = app.configuration.outputFormat.displayName
+        let action = count == 1 ? L("复制1个%@链接", format) : L("复制%@个%@链接", count, format)
         return HStack {
-            Picker("批次筛选", selection: $batchID) {
-                Text("全部批次").tag(nil as UUID?)
+            Picker(L("批次筛选"), selection: $batchID) {
+                Text(L("全部批次")).tag(nil as UUID?)
                 ForEach(batches) { first in
-                    let date = first.timestamp.formatted(.dateTime.month().day().hour().minute())
+                    let date = first.timestamp.formatted(.dateTime.locale(PicWingLocalization.locale).month().day().hour().minute())
                     Text("\(date) · \(first.providerName) · \(first.filename)").tag(first.batchID)
                 }
             }
             .labelsHidden().frame(maxWidth: 210)
-            Text("\(results.count)条").foregroundStyle(PicWingTheme.muted).fixedSize()
+            Text(results.count == 1 ? L("1条") : L("%@条", results.count)).foregroundStyle(PicWingTheme.muted).fixedSize()
             Spacer(minLength: 4)
-            Button("复制\(count)个\(app.configuration.outputFormat.displayName)链接") {
+            Button(action) {
                 app.copyHistoryLinks(results)
             }
             .buttonStyle(ActionButtonStyle()).disabled(count == 0)
-            .help("按显示顺序复制筛选结果中的可用链接。选择单个批次时按上传顺序排列。")
+            .help(L("按显示顺序复制筛选结果中的可用链接。选择单个批次时按上传顺序排列。"))
         }
     }
 
@@ -152,9 +165,9 @@ struct HistorySettingsView: View {
         VStack(spacing: 12) {
             Image(systemName: app.history.isEmpty ? "photo.stack" : "magnifyingglass")
                 .font(.system(size: 28)).foregroundStyle(PicWingTheme.accent)
-            Text(app.history.isEmpty ? "暂无上传记录" : "未找到匹配的图片").font(.headline)
+            Text(app.history.isEmpty ? L("暂无上传记录") : L("未找到匹配的图片")).font(.headline)
             if !app.history.isEmpty {
-                Button("清除筛选") {
+                Button(L("清除筛选")) {
                     search = ""
                     providerID = nil
                     batchID = nil

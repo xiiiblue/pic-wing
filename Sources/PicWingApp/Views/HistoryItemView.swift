@@ -14,7 +14,7 @@ struct HistoryItemView: View {
     private var needsCheck: Bool { record.linkWarning != nil }
     private var format: OutputFormat { app.configuration.outputFormat }
     private var metadata: String {
-        if needsCheck { return "链接待检查 · \(record.providerName)" }
+        if needsCheck { return L("链接待检查 · %@", record.providerName) }
         return record.providerName + " · " + PicWingFormatting.relativeDate(record.timestamp)
     }
 
@@ -42,18 +42,18 @@ struct HistoryItemView: View {
             }
         }
         .contextMenu { menuItems }
-        .confirmationDialog("验证并更新「\(record.filename)」的公开链接？", isPresented: $confirmChange, titleVisibility: .visible) {
-            Button("验证并更新") {
+        .confirmationDialog(L("验证并更新「%@」的公开链接？", record.filename), isPresented: $confirmChange, titleVisibility: .visible) {
+            Button(L("验证并更新")) {
                 if let proposedURL { app.recheckHistoryLink(record, replacement: proposedURL) }
             }
-            Button("取消", role: .cancel) {}
+            Button(L("取消"), role: .cancel) {}
         } message: {
-            Text("原地址\n\(record.remoteURL.absoluteString)\n\n新地址\n\(proposedURL?.absoluteString ?? "")\n\n验证成功后仅更新本地记录。")
+            Text(L("原地址\n%@\n\n新地址\n%@\n\n验证成功后仅更新本地记录。", record.remoteURL.absoluteString, proposedURL?.absoluteString ?? ""))
         }
-        .confirmationDialog("移除「\(record.filename)」的本地记录和缩略图？", isPresented: $confirmRemoval, titleVisibility: .visible) {
-            Button("移除记录", role: .destructive) { app.deleteRecord(record) }
-            Button("取消", role: .cancel) {}
-        } message: { Text("已上传的图片仍保留在图床。") }
+        .confirmationDialog(L("移除「%@」的本地记录和缩略图？", record.filename), isPresented: $confirmRemoval, titleVisibility: .visible) {
+            Button(L("移除记录"), role: .destructive) { app.deleteRecord(record) }
+            Button(L("取消"), role: .cancel) {}
+        } message: { Text(L("已上传的图片仍保留在图床。")) }
     }
 
     private var details: some View {
@@ -61,8 +61,8 @@ struct HistoryItemView: View {
             Text(record.filename).lineLimit(1).truncationMode(.middle).fontWeight(.medium).help(record.filename)
             Text(metadata).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
                 .foregroundStyle(needsCheck ? PicWingTheme.attention : PicWingTheme.muted)
-                .help(record.linkWarning ?? record.remoteURL.absoluteString)
-            if layout == .list, let warning = record.linkWarning {
+                .help(record.localizedLinkWarning ?? record.remoteURL.absoluteString)
+            if layout == .list, let warning = record.localizedLinkWarning {
                 Text(warning).font(.callout).foregroundStyle(PicWingTheme.muted).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -81,7 +81,7 @@ struct HistoryItemView: View {
                 if checking {
                     ProgressView().controlSize(.small)
                 } else {
-                    Label(needsCheck ? "复查" : "复制", systemImage: needsCheck ? "arrow.clockwise" : "doc.on.doc")
+                    Label(needsCheck ? L("复查") : L("复制"), systemImage: needsCheck ? "arrow.clockwise" : "doc.on.doc")
                 }
             }
             .buttonStyle(ActionButtonStyle()).disabled(checking)
@@ -92,12 +92,12 @@ struct HistoryItemView: View {
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 26)
             .tint(PicWingTheme.muted)
-            .accessibilityLabel("\(record.filename)的更多操作")
+            .accessibilityLabel(L("%@的更多操作", record.filename))
         }
     }
 
     private var actionTitle: String {
-        needsCheck ? "复查\(record.filename)的公开链接" : "复制\(record.filename)的\(format.displayName)链接"
+        needsCheck ? L("复查%@的公开链接", record.filename) : L("复制%@的%@链接", record.filename, format.displayName)
     }
 
     private func primaryAction() {
@@ -116,27 +116,27 @@ struct HistoryItemView: View {
     @ViewBuilder private var menuItems: some View {
         if !needsCheck {
             ForEach(OutputFormat.allCases) { output in
-                Button("复制为\(output.displayName)") { app.copyFormattedOutput(for: record, format: output) }
+                Button(L("复制为%@", output.displayName)) { app.copyFormattedOutput(for: record, format: output) }
             }
             Divider()
         }
-        if ["http", "https"].contains(record.remoteURL.scheme?.lowercased() ?? "") {
-            Button("在浏览器打开原链接") { NSWorkspace.shared.open(record.remoteURL) }
+        if !app.isDemo, ["http", "https"].contains(record.remoteURL.scheme?.lowercased() ?? "") {
+            Button(L("在浏览器打开链接")) { NSWorkspace.shared.open(record.remoteURL) }
         }
         if needsCheck {
-            Button("复查原地址") { app.recheckHistoryLink(record) }.disabled(checking)
+            Button(L("复查原地址")) { app.recheckHistoryLink(record) }.disabled(checking)
         }
         if let replacement = app.replacementURL(for: record) {
-            Button("使用当前域名重新验证…") {
+            Button(L("使用当前域名重新验证…")) {
                 proposedURL = replacement
                 confirmChange = true
             }.disabled(checking)
         }
         if let original = record.originalRemoteURL {
-            Button("复制更新前的地址") { app.copyText(original.absoluteString, label: "原地址") }
+            Button(L("复制更新前的地址")) { app.copyText(original.absoluteString, label: L("原地址")) }
         }
         Divider()
-        Button("移除本地记录…", role: .destructive) { confirmRemoval = true }
+        Button(L("移除本地记录…"), role: .destructive) { confirmRemoval = true }
     }
 }
 

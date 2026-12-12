@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "PicWing",
+    defaultLocalization: "en",
     platforms: [
         .macOS(.v14)
     ],
@@ -16,7 +17,8 @@ let package = Package(
     targets: [
         .target(
             name: "PicWingCore",
-            dependencies: [.product(name: "Markdown", package: "swift-markdown")]
+            dependencies: [.product(name: "Markdown", package: "swift-markdown")],
+            resources: [.process("Resources")]
         ),
         .executableTarget(
             name: "PicWingApp",

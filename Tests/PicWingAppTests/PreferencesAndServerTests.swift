@@ -125,18 +125,32 @@ final class PreferencesAndServerTests: XCTestCase {
     }
 
     @MainActor
+    func testDisablingAltTextDuringUploadProtectsAutomaticAndHistoryCopy() async throws {
+        let storage = DelayedTestStorage()
+        try await withApp(provider: storage) { app, _ in
+            app.pasteboard.setData(try AppState.testImage, forType: .png)
+            XCTAssertTrue(app.uploadClipboard())
+            try await waitUntil { app.uploadItems.first?.state == .uploading }
+            app.configuration.useFilenameAsAltText = false
+            await storage.resume()
+            try await waitUntil { !app.isUploading }
+            let record = try XCTUnwrap(app.history.first)
+            XCTAssertEqual(app.pasteboard.string(forType: .string), "![](\(record.remoteURL.absoluteString))")
+            XCTAssertTrue(app.copyFormattedOutput(for: record, format: .html))
+            XCTAssertTrue(app.pasteboard.string(forType: .string)?.contains("alt=\"\"") == true)
+        }
+    }
+
+    @MainActor
     func testSwitchingPortKeepsAnAcceptedUploadAlive() async throws {
         let storage = DelayedTestStorage()
         try await withApp(provider: storage) { app, _ in
-            _ = try await self.startServer(app)
+            let original = try await self.startServer(app)
             let request = Task { try await app.testLocalUpload() }
             defer { request.cancel() }
             try await waitUntil { app.uploadItems.first?.state == .uploading }
-            let next = try LoopbackPort()
-            next.release()
-            app.restartServer(port: next.port)
-            await app.serverStartTask?.value
-            XCTAssertEqual(app.serverStatus, .running(port: UInt16(next.port)))
+            let next = try await self.startServer(app)
+            XCTAssertNotEqual(next, original)
             XCTAssertTrue(app.isUploading)
             await storage.resume()
             let response = try await request.value
@@ -149,13 +163,14 @@ final class PreferencesAndServerTests: XCTestCase {
 
     @MainActor
     private func startServer(_ app: AppState) async throws -> Int {
-        let available = try LoopbackPort()
-        available.release()
         app.configuration.serverEnabled = true
-        app.restartServer(port: available.port)
+        app.bindLocalServer(on: 0)
         await app.serverStartTask?.value
-        XCTAssertEqual(app.serverStatus, .running(port: UInt16(available.port)))
-        return available.port
+        let port = try XCTUnwrap(app.picGoServer?.boundPort)
+        XCTAssertNotEqual(port, 0)
+        XCTAssertEqual(app.serverStatus, .running(port: port))
+        XCTAssertEqual(app.configuration.serverPort, Int(port))
+        return Int(port)
     }
 }
 

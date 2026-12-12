@@ -17,7 +17,7 @@ public struct MarkdownImageDocument: Sendable {
                 text.removeFirst(2)
             }
             guard !text.isEmpty, let url = Self.address(text, relativeTo: directory) else {
-                self = .unsupported("图片引用缺少有效地址。")
+                self = .unsupported(L("图片引用缺少有效地址。"))
                 return
             }
             let host = url.host?.lowercased() ?? ""
@@ -30,7 +30,7 @@ public struct MarkdownImageDocument: Sendable {
                 for segment in segments {
                     guard let value = segment.removingPercentEncoding,
                           !value.contains("/"), !value.utf8.contains(0) else {
-                        self = .unsupported("本地图片路径包含无效编码或目录分隔符。")
+                        self = .unsupported(L("本地图片路径包含无效编码或目录分隔符。"))
                         return
                     }
                     decoded.append(value)
@@ -41,7 +41,7 @@ public struct MarkdownImageDocument: Sendable {
                 components?.fragment = nil
                 self = .remote(components?.url ?? url)
             default:
-                self = .unsupported("仅支持本机文件与HTTP或HTTPS图片地址。")
+                self = .unsupported(L("仅支持本机文件与HTTP或HTTPS图片地址。"))
             }
         }
 
@@ -140,9 +140,9 @@ public struct MarkdownImageDocument: Sendable {
         return output
     }
 
-    public func saveCopy(replacing links: [Source: URL]) async throws -> URL {
+    public func saveCopy(replacing links: [Source: URL], in directory: URL? = nil) async throws -> URL {
         let converted = try render(replacing: links)
-        let folder = url.deletingLastPathComponent()
+        let folder = directory ?? url.deletingLastPathComponent()
         let name = url.deletingPathExtension().lastPathComponent
         let staging = folder.appendingPathComponent(".picwing-\(UUID().uuidString)")
         try FileManager.default.createDirectory(
@@ -177,12 +177,12 @@ private enum MarkdownImageDocumentError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .invalidFile: return "请选择本机Markdown文件。"
-        case .invalidEncoding: return "Markdown文件需要使用UTF-8编码。"
-        case .fileTooLarge: return "Markdown文件超过8 MB。"
-        case .tooManyReferences: return "Markdown图片引用超过10万处，请分成多篇文档。"
-        case .outputTooLarge: return "转换后文件超过64 MB，请分成多篇文档。"
-        case .cannotChooseOutput: return "同一目录下的转换文件已达上限。"
+        case .invalidFile: return L("请选择本机Markdown文件。")
+        case .invalidEncoding: return L("Markdown文件需要使用UTF-8编码。")
+        case .fileTooLarge: return L("Markdown文件超过8 MB。")
+        case .tooManyReferences: return L("Markdown图片引用超过10万处，请分成多篇文档。")
+        case .outputTooLarge: return L("转换后文件超过64 MB，请分成多篇文档。")
+        case .cannotChooseOutput: return L("同一目录下的转换文件已达上限。")
         }
     }
 }
@@ -292,8 +292,8 @@ private struct ImageWalker: MarkupWalker {
     }
 
     private mutating func skip(_ location: SourceRange?) {
-        let line = location.map { "第\($0.lowerBound.line)行" } ?? "文档中"
-        skipped.append(.unsupported("\(line)的图片引用无法安全定位，已保留原文。"))
+        let line = location.map { L("第%@行", $0.lowerBound.line) } ?? L("文档中")
+        skipped.append(.unsupported(L("%@的图片引用无法安全定位，已保留原文。", line)))
     }
 
     private mutating func append(_ reference: ImageReference, at location: SourceRange?) {

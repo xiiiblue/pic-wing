@@ -43,6 +43,34 @@ final class HistoryStoreTests: XCTestCase {
 }
 
 extension HistoryStoreTests {
+    func testLinkWarningCodeTranslatesKnownReasonsAndPreservesOldAndFutureMessages() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appendingPathComponent("history.json")
+        let store = HistoryStore(fileURL: url)
+        var legacy = makeRecord(filename: "legacy.png", timestamp: Date(timeIntervalSince1970: 1))
+        legacy.linkWarning = "Legacy warning"
+        var known = makeRecord(filename: "known.png", timestamp: Date(timeIntervalSince1970: 2))
+        known.linkWarning = "Previous language"
+        known.linkWarningCode = .unreadableLink
+        var future = makeRecord(filename: "future.png", timestamp: Date(timeIntervalSince1970: 3))
+        future.linkWarning = "Future warning"
+        future.linkWarningCode = LinkWarningCode(rawValue: "newCode")
+
+        try await store.add([legacy, known, future])
+        let records = try await HistoryStore(fileURL: url).load()
+        XCTAssertEqual(records.map(\.localizedLinkWarning), [
+            future.linkWarning, LinkWarningCode.unreadableLink.message, legacy.linkWarning
+        ])
+        XCTAssertEqual(records.first?.linkWarningCode?.rawValue, "newCode")
+        XCTAssertEqual(records.last?.linkWarningCode, nil)
+        try await store.markLinkAsVerified(id: known.id)
+        let updated = try await store.load()
+        let verified = try XCTUnwrap(updated.first { $0.id == known.id })
+        XCTAssertNil(verified.linkWarningCode)
+        XCTAssertNil(verified.localizedLinkWarning)
+    }
+
     func testLegacyThumbnailMigrationLimitAndCleanup() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

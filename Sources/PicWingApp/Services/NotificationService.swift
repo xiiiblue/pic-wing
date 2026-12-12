@@ -1,28 +1,29 @@
+import PicWingCore
 import Foundation
 import UserNotifications
 
 @MainActor
 final class NotificationService: ObservableObject {
     static let shared = NotificationService()
-    @Published private(set) var status = "首次发送上传结果时会请求通知权限。"
+    @Published private(set) var status = L("首次发送上传结果时会请求通知权限。")
 
     private init() {}
 
     private var isAvailable: Bool {
-        Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
+        RunProfile.current == .production && Bundle.main.bundleURL.pathExtension == "app" && Bundle.main.bundleIdentifier != nil
     }
 
     @discardableResult
     func refresh() async -> UNAuthorizationStatus {
         guard isAvailable else {
-            status = "请使用打包的PicWing.app接收通知。"
+            status = L("请使用打包的PicWing.app接收通知。")
             return .denied
         }
         let authorization = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         switch authorization {
-        case .denied: status = "通知已关闭。可在系统设置的「通知」中开启。"
-        case .notDetermined: status = "首次发送上传结果时会请求通知权限。"
-        default: status = "已允许发送上传结果和错误提醒。"
+        case .denied: status = L("通知已关闭。可在系统设置的「通知」中开启。")
+        case .notDetermined: status = L("首次发送上传结果时会请求通知权限。")
+        default: status = L("已允许发送上传结果和错误提醒。")
         }
         return authorization
     }
@@ -45,7 +46,7 @@ final class NotificationService: ObservableObject {
                 content.sound = .default
                 try await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
             } catch {
-                status = "无法发送通知。\(error.localizedDescription)"
+                status = L("无法发送通知。%@", error.localizedDescription)
             }
         }
     }

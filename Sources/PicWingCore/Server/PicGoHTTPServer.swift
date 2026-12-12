@@ -29,11 +29,13 @@ public struct PicGoUploadedItem: Codable, Sendable, Equatable {
     public let index: Int
     public let url: String
     public let linkWarning: String?
+    public let linkWarningCode: LinkWarningCode?
 
-    public init(index: Int, url: String, linkWarning: String?) {
+    public init(index: Int, url: String, linkWarning: String?, linkWarningCode: LinkWarningCode? = nil) {
         self.index = index
         self.url = url
         self.linkWarning = linkWarning
+        self.linkWarningCode = linkWarningCode
     }
 }
 
@@ -56,9 +58,9 @@ public enum PicGoHTTPServerError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidPort(let port): return "本地 HTTP 服务端口无效：\(port)"
-        case .listenerFailed(let message): return "本地 HTTP 服务启动失败：\(message)"
-        case .invalidRequestBody(let message): return "上传请求无效：\(message)"
+        case .invalidPort(let port): return L("本地 HTTP 服务端口无效：%@", port)
+        case .listenerFailed(let message): return L("本地 HTTP 服务启动失败：%@", message)
+        case .invalidRequestBody(let message): return L("上传请求无效：%@", message)
         }
     }
 }
@@ -108,7 +110,7 @@ public final class PicGoHTTPServer: @unchecked Sendable {
     }
 
     public func start(port: UInt16 = 36677) async throws {
-        guard !uploadToken.isEmpty else { throw PicGoHTTPServerError.listenerFailed("缺少本地上传令牌") }
+        guard !uploadToken.isEmpty else { throw PicGoHTTPServerError.listenerFailed(L("缺少本地上传令牌")) }
         guard withStateLock({ () -> Bool in
             guard !isRunningStorage, !isStartingStorage else { return false }
             isStartingStorage = true
@@ -144,7 +146,7 @@ public final class PicGoHTTPServer: @unchecked Sendable {
             listenerStorage = newListener
             return true
         }) else {
-            throw PicGoHTTPServerError.listenerFailed("启动已取消")
+            throw PicGoHTTPServerError.listenerFailed(L("启动已取消"))
         }
 
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -152,7 +154,7 @@ public final class PicGoHTTPServer: @unchecked Sendable {
             newListener.stateUpdateHandler = { [weak self, weak newListener] state in
                 guard let self, let newListener else {
                     if resumeState.claim() {
-                        continuation.resume(throwing: PicGoHTTPServerError.listenerFailed("服务已释放"))
+                        continuation.resume(throwing: PicGoHTTPServerError.listenerFailed(L("服务已释放")))
                     }
                     return
                 }
@@ -169,7 +171,7 @@ public final class PicGoHTTPServer: @unchecked Sendable {
                         if isCurrent {
                             continuation.resume()
                         } else {
-                            continuation.resume(throwing: PicGoHTTPServerError.listenerFailed("启动已取消"))
+                            continuation.resume(throwing: PicGoHTTPServerError.listenerFailed(L("启动已取消")))
                         }
                     }
                 case .failed(let error), .waiting(let error):
@@ -183,7 +185,7 @@ public final class PicGoHTTPServer: @unchecked Sendable {
                 case .cancelled:
                     self.resetState(for: newListener)
                     if resumeState.claim() {
-                        continuation.resume(throwing: PicGoHTTPServerError.listenerFailed("启动已取消"))
+                        continuation.resume(throwing: PicGoHTTPServerError.listenerFailed(L("启动已取消")))
                     }
                 default:
                     break
@@ -305,7 +307,7 @@ public final class PicGoHTTPServer: @unchecked Sendable {
                 self.receive(connection: connection, buffer: updatedBuffer, timeout: timeout)
             case .incomplete, .invalid:
                 timeout.cancel()
-                self.sendError("HTTP 请求格式无效或超过大小限制", statusCode: 400, connection: connection)
+                self.sendError(L("HTTP 请求格式无效或超过大小限制"), statusCode: 400, connection: connection)
             }
         }
     }
@@ -314,7 +316,7 @@ public final class PicGoHTTPServer: @unchecked Sendable {
         guard request.headers["origin"] == nil, request.headers["sec-fetch-site"] == nil,
               let host = request.headers["host"], let port = boundPort,
               ["127.0.0.1:\(port)", "localhost:\(port)"].contains(host.lowercased()) else {
-            sendError("仅接受本机客户端请求", statusCode: 403, connection: connection)
+            sendError(L("仅接受本机客户端请求"), statusCode: 403, connection: connection)
             return
         }
 
@@ -325,7 +327,7 @@ public final class PicGoHTTPServer: @unchecked Sendable {
 
         guard request.method.uppercased() == "POST" else {
             sendJSONResponse(
-                PicGoUploadResponse(success: false, result: [], message: "仅支持 POST /upload"),
+                PicGoUploadResponse(success: false, result: [], message: L("仅支持 POST /upload")),
                 statusCode: 405,
                 connection: connection
             )
@@ -333,7 +335,7 @@ public final class PicGoHTTPServer: @unchecked Sendable {
         }
         guard request.path == "/upload" else {
             sendJSONResponse(
-                PicGoUploadResponse(success: false, result: [], message: "接口不存在"),
+                PicGoUploadResponse(success: false, result: [], message: L("接口不存在")),
                 statusCode: 404,
                 connection: connection
             )
@@ -344,14 +346,14 @@ public final class PicGoHTTPServer: @unchecked Sendable {
         let isAuthenticated = providedToken == uploadToken
         let (allowLegacy, allowEmpty) = withStateLock { (allowsLegacyFiles, treatsEmptyListAsClipboard) }
         guard isAuthenticated || (providedToken == nil && allowLegacy) else {
-            sendError("需要有效的本地上传令牌", statusCode: 401, connection: connection)
+            sendError(L("需要有效的本地上传令牌"), statusCode: 401, connection: connection)
             return
         }
 
         do {
             let paths = try Self.parseUploadPaths(from: request.body, allowEmptyList: allowEmpty)
             if !isAuthenticated, paths == nil {
-                sendError("剪贴板上传需要本地上传令牌", statusCode: 403, connection: connection)
+                sendError(L("剪贴板上传需要本地上传令牌"), statusCode: 403, connection: connection)
                 return
             }
             let identifier = ObjectIdentifier(connection)
@@ -371,7 +373,7 @@ public final class PicGoHTTPServer: @unchecked Sendable {
             try Task.checkCancellation()
             let urls = try await uploadHandler(paths)
             if let paths, paths.count != urls.count {
-                sendError("上传结果与文件列表数量不一致", statusCode: 200, connection: connection)
+                sendError(L("上传结果与文件列表数量不一致"), statusCode: 200, connection: connection)
                 return
             }
             sendJSONResponse(PicGoUploadResponse(success: true, result: urls), statusCode: 200, connection: connection)
@@ -481,7 +483,7 @@ public final class PicGoHTTPServer: @unchecked Sendable {
     private static func parseUploadPaths(from body: Data, allowEmptyList: Bool) throws -> [String]? {
         guard !body.isEmpty else { return nil }
         guard let bodyString = String(data: body, encoding: .utf8) else {
-            throw PicGoHTTPServerError.invalidRequestBody("请求体必须是 UTF-8 JSON")
+            throw PicGoHTTPServerError.invalidRequestBody(L("请求体必须是 UTF-8 JSON"))
         }
         guard !bodyString.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
 
@@ -492,13 +494,13 @@ public final class PicGoHTTPServer: @unchecked Sendable {
         do {
             decoded = try JSONDecoder().decode(UploadRequestBody.self, from: body)
         } catch {
-            throw PicGoHTTPServerError.invalidRequestBody("请求体必须是 {\"list\": [\"图片路径\"]} 格式的 JSON")
+            throw PicGoHTTPServerError.invalidRequestBody(L("请求体必须是 {\"list\": [\"图片路径\"]} 格式的 JSON"))
         }
         guard decoded.list.count <= 100 else {
-            throw PicGoHTTPServerError.invalidRequestBody("每次最多上传 100 张图片")
+            throw PicGoHTTPServerError.invalidRequestBody(L("每次最多上传 100 张图片"))
         }
         guard allowEmptyList || !decoded.list.isEmpty else {
-            throw PicGoHTTPServerError.invalidRequestBody("文件列表为空。如需上传剪贴板，请发送带令牌的空请求体。")
+            throw PicGoHTTPServerError.invalidRequestBody(L("文件列表为空。如需上传剪贴板，请发送带令牌的空请求体。"))
         }
         return decoded.list.isEmpty ? nil : decoded.list
     }

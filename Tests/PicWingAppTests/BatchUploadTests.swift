@@ -35,7 +35,7 @@ final class BatchUploadTests: XCTestCase {
         XCTAssertTrue(result.contains("![失败](missing.png)"))
         let writes = await fixture.provider.objectKeys
         XCTAssertEqual(writes.count, 2)
-        XCTAssertEqual(fixture.app.uploadItems.map(\.state.title), ["已完成", "已完成", "未完成"])
+        XCTAssertEqual(fixture.app.uploadItems.map(\.state.title), [L("已完成"), L("已完成"), L("未完成")])
         XCTAssertEqual(fixture.pasteboard.changeCount, clipboardVersion)
     }
 
@@ -107,7 +107,7 @@ final class BatchUploadTests: XCTestCase {
             XCTFail("部分上传失败时应返回失败和已上传项")
         } catch let error as PicGoBatchUploadError {
             XCTAssertEqual(error.uploaded.map(\.index), [0, 3])
-            XCTAssertTrue(error.message.contains("2 张未完成"))
+            XCTAssertTrue(error.message.contains(L("%@ 张未完成", 2)))
         }
 
         XCTAssertFalse(fixture.app.isUploading)
@@ -149,7 +149,7 @@ final class BatchUploadTests: XCTestCase {
         try await waitUntil { fixture.app.canRetryUpload }
         XCTAssertEqual(fixture.pasteboard.string(forType: .string), "new clipboard contents")
         XCTAssertEqual(fixture.app.history.map(\.filename), ["first.png"])
-        XCTAssertEqual(fixture.app.uploadItems.map(\.state.title), ["已完成", "未完成"])
+        XCTAssertEqual(fixture.app.uploadItems.map(\.state.title), [L("已完成"), L("未完成")])
         XCTAssertEqual(fixture.app.retryUploadCount, 1)
 
         fixture.app.retryFailedUploads()
@@ -174,12 +174,14 @@ final class BatchUploadTests: XCTestCase {
         } catch let error as PicGoBatchUploadError {
             XCTAssertEqual(error.uploaded.map(\.index), [0, 1, 2, 3])
             XCTAssertEqual(error.uploaded.map { $0.linkWarning != nil }, [false, true, false, false])
+            let code = try XCTUnwrap(error.uploaded[1].linkWarningCode)
+            XCTAssertEqual(fixture.app.history.first { $0.batchIndex == 1 }?.linkWarningCode, code)
         }
 
         let peak = await fixture.provider.peakLinkChecks
         XCTAssertGreaterThan(peak, 1)
         XCTAssertLessThanOrEqual(peak, 3)
-        XCTAssertEqual(fixture.app.uploadItems.map(\.state.title), ["已完成", "已写入 · 链接待检查", "已完成", "已完成"])
+        XCTAssertEqual(fixture.app.uploadItems.map(\.state.title), [L("已完成"), L("已写入 · 链接待检查"), L("已完成"), L("已完成")])
         XCTAssertEqual(fixture.app.history.map(\.filename), ["fourth.png", "third.png", "second.png", "first.png"])
         XCTAssertEqual(fixture.app.history.filter { $0.linkWarning != nil }.map(\.filename), ["second.png"])
     }

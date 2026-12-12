@@ -51,6 +51,15 @@ struct PopoverView: View {
         HStack(spacing: 6) {
             PicWingBrandMark(size: 28)
             PicWingWordmark(size: 18)
+            if let badge = app.environmentBadge {
+                Text(badge)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(PicWingTheme.accent)
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .background(PicWingTheme.softAccent, in: Capsule())
+                    .fixedSize().help(app.environmentDescription)
+                    .accessibilityLabel(app.environmentDescription)
+            }
             Spacer(minLength: 4)
             if let target {
                 Menu {
@@ -64,7 +73,7 @@ struct PopoverView: View {
                         }
                     }
                     Divider()
-                    Button("管理图床…") { onOpenSettings(.providers) }
+                    Button(L("管理图床…")) { onOpenSettings(.providers) }
                 } label: {
                     Label(target.name, systemImage: "cloud")
                         .lineLimit(1).truncationMode(.middle)
@@ -72,15 +81,15 @@ struct PopoverView: View {
                 .menuStyle(.borderlessButton).menuIndicator(.visible)
                 .tint(PicWingTheme.ink)
                 .frame(maxWidth: 194, alignment: .trailing)
-                .help("切换图床，当前为\(target.name)")
+                .help(L("切换图床，当前为%@", target.name))
                 .disabled(app.isUploading)
-                .accessibilityLabel("切换图床，当前为\(target.name)")
+                .accessibilityLabel(L("切换图床，当前为%@", target.name))
             }
             Button { onOpenSettings(nil) } label: {
                 Image(systemName: "gearshape").font(.system(size: 17)).frame(width: 28, height: 30)
             }
             .buttonStyle(.plain).foregroundStyle(PicWingTheme.muted)
-            .accessibilityLabel("设置").help("设置").keyboardShortcut(",", modifiers: .command)
+            .accessibilityLabel(L("设置")).help(L("设置")).keyboardShortcut(",", modifiers: .command)
         }
     }
 
@@ -88,32 +97,32 @@ struct PopoverView: View {
         ZStack {
             if !app.configurationLoaded {
                 VStack(spacing: 10) {
-                    Text("配置文件无法读取，已暂停上传").font(.headline)
-                    Button("查看恢复说明") { onOpenSettings(.general) }.buttonStyle(.link)
+                    Text(L("配置文件无法读取，已暂停上传")).font(.headline)
+                    Button(L("查看恢复说明")) { onOpenSettings(.general) }.buttonStyle(.link)
                 }
             } else if app.isUploading {
                 progress
             } else if target == nil {
                 HStack(spacing: 14) {
                     VStack(alignment: .leading, spacing: 7) {
-                        Text("先连接一个图床").font(.system(size: 18, weight: .semibold))
-                        Text("支持Cloudflare R2、S3与GitHub").font(.callout).foregroundStyle(PicWingTheme.muted)
+                        Text(L("先连接一个图床")).font(.system(size: 18, weight: .semibold))
+                        Text(L("支持Cloudflare R2、S3与GitHub")).font(.callout).foregroundStyle(PicWingTheme.muted)
                     }
                     Spacer(minLength: 0)
-                    Button("添加图床") { onOpenSettings(.providers) }
+                    Button(L("添加图床")) { onOpenSettings(.providers) }
                         .buttonStyle(ActionButtonStyle(emphasis: .primary))
                 }
                 .padding(.horizontal, 21)
             } else {
                 HStack(spacing: 0) {
                     Button { app.chooseAndUploadFiles() } label: {
-                        UploadTile(title: "选择图片", subtitle: "或拖入图片上传", source: .files)
+                        UploadTile(title: L("选择图片"), subtitle: L("或拖入图片上传"), source: .files)
                     }
                     .buttonStyle(UploadTileStyle())
                     Rectangle().fill(PicWingTheme.hairline).frame(width: 1, height: 66)
                     Button { app.uploadPreviewedClipboard() } label: {
-                        UploadTile(title: app.clipboardHasImage ? "上传剪贴板 · \(app.clipboardImageCount)张" : "上传剪贴板",
-                                   subtitle: clipboardCaption, source: .clipboard(app.clipboardPreviewImage))
+                        UploadTile(title: clipboardTitle, subtitle: clipboardCaption,
+                                   source: .clipboard(app.clipboardPreviewImage))
                     }
                     .buttonStyle(UploadTileStyle())
                     .disabled(!app.clipboardHasImage)
@@ -127,8 +136,8 @@ struct PopoverView: View {
                                     .background(PicWingTheme.canvas, in: RoundedRectangle(cornerRadius: 7))
                             }
                             .buttonStyle(.plain).padding(8)
-                            .accessibilityLabel("查看剪贴板中全部\(app.clipboardImageCount)张图片")
-                            .help("查看上传清单")
+                            .accessibilityLabel(L("查看剪贴板中全部%@张图片", app.clipboardImageCount))
+                            .help(L("查看上传清单"))
                             .popover(isPresented: $showClipboardFiles) {
                                 ClipboardList().environmentObject(app)
                             }
@@ -148,23 +157,29 @@ struct PopoverView: View {
         }
     }
 
+    private var clipboardTitle: String {
+        guard app.clipboardHasImage else { return L("上传剪贴板") }
+        if app.clipboardImageCount == 1 { return L("上传剪贴板 · 1张") }
+        return L("上传剪贴板 · %@张", app.clipboardImageCount)
+    }
+
     private var clipboardCaption: String {
-        if app.isLoadingClipboardPreview { return "正在读取…" }
+        if app.isLoadingClipboardPreview { return L("正在读取…") }
         if app.clipboardHasImage {
-            if app.clipboardImageCount > 1 { return "将上传全部图片" }
-            return app.clipboardImageNames.first ?? "剪贴板图片"
+            if app.clipboardImageCount > 1 { return L("将上传全部图片") }
+            return app.clipboardImageNames.first ?? L("剪贴板图片")
         }
-        return app.configuration.globalHotKeyEnabled ? "暂无图片  ·  ⇧⌘U" : "剪贴板暂无图片"
+        return !app.usesPrivateClipboard && app.configuration.globalHotKeyEnabled && app.hotKeyError == nil ? L("暂无图片  ·  ⇧⌘U") : L("剪贴板暂无图片")
     }
 
     private var progress: some View {
         VStack(alignment: .leading, spacing: 11) {
             HStack {
-                Text("\(app.currentBatchSource ?? "图片") → \(app.currentBatchProviderName ?? "")")
+                Text("\(app.currentBatchSource ?? L("图片")) → \(app.currentBatchProviderName ?? "")")
                     .font(.headline).lineLimit(1)
                 Spacer()
                 if app.canCancelUpload {
-                    Button("取消任务") { app.cancelManualUpload() }
+                    Button(L("取消任务")) { app.cancelManualUpload() }
                         .buttonStyle(ActionButtonStyle())
                 }
             }
@@ -172,12 +187,12 @@ struct PopoverView: View {
             if let info {
                 ProgressView(value: Double(info.completed), total: Double(info.total))
                     .progressViewStyle(UploadTrackStyle())
-                    .accessibilityLabel("本批上传进度")
+                    .accessibilityLabel(L("本批上传进度"))
             } else {
                 ProgressView().progressViewStyle(.linear).tint(PicWingTheme.accent)
             }
             HStack {
-                Text(info?.currentItem?.filename ?? "正在处理…").lineLimit(1).truncationMode(.middle)
+                Text(info?.currentItem?.filename ?? L("正在处理…")).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 if let info { Text("\(info.completed) / \(info.total)").monospacedDigit() }
             }.font(.callout).foregroundStyle(PicWingTheme.muted)
@@ -188,31 +203,31 @@ struct PopoverView: View {
     private var quickActions: some View {
         HStack(spacing: 6) {
             Button { app.openMarkdown() } label: {
-                Label(app.markdownSession == nil ? "转换Markdown…" : "查看Markdown任务", systemImage: "doc.richtext")
+                Label(app.markdownSession == nil ? L("转换Markdown…") : L("查看Markdown任务"), systemImage: "doc.richtext")
                     .font(.system(size: 13, weight: .medium)).lineLimit(1)
             }
             .buttonStyle(.plain).foregroundStyle(PicWingTheme.ink)
             .disabled(app.markdownSession == nil && (app.isUploading || target == nil))
             Spacer(minLength: 2)
             SlidingFormatSwitcher(selection: $app.configuration.outputFormat)
-                .disabled(app.isUploading || !app.configurationLoaded).help("复制链接时使用的格式")
+                .disabled(app.isUploading || !app.configurationLoaded).help(L("复制链接时使用的格式"))
         }
     }
 
     private var contentHeader: some View {
         HStack(spacing: 16) {
             if hasBatch {
-                tab("最近上传", batch: false)
-                tab("本批 · \(app.uploadItems.count)", batch: true)
+                tab(L("最近上传"), batch: false)
+                tab(L("本批 · %@", app.uploadItems.count), batch: true)
             } else {
-                Text("最近上传").font(.system(size: 14, weight: .semibold))
+                Text(L("最近上传")).font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(PicWingTheme.ink)
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer()
             Button { onOpenSettings(.history) } label: {
                 HStack(spacing: 4) {
-                    Text("全部历史")
+                    Text(L("全部历史"))
                     Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
                 }
             }.buttonStyle(.plain).foregroundStyle(PicWingTheme.accent)
@@ -245,8 +260,8 @@ struct PopoverView: View {
             if app.history.isEmpty {
                 VStack(spacing: 9) {
                     Image(systemName: "photo.stack").font(.system(size: 25)).foregroundStyle(PicWingTheme.muted)
-                    Text("暂无上传记录").font(.headline)
-                    Text("上传成功后，可在这里再次复制链接。").font(.callout).foregroundStyle(PicWingTheme.muted)
+                    Text(L("暂无上传记录")).font(.headline)
+                    Text(L("上传成功后，可在这里再次复制链接。")).font(.callout).foregroundStyle(PicWingTheme.muted)
                 }
             }
         }
@@ -260,12 +275,12 @@ struct PopoverView: View {
                 Text(toast.message).lineLimit(2).help(toast.message)
                 Spacer(minLength: 0)
                 Button { app.dismissToast() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(.plain).accessibilityLabel("关闭提示")
+                    .buttonStyle(.plain).accessibilityLabel(L("关闭提示"))
             }
             .font(.callout).foregroundStyle(toast.kind == .error ? PicWingTheme.failure : PicWingTheme.accent)
             .padding(.top, 9)
         } else if app.historyWarning != nil || app.configurationWarning != nil {
-            Button("本地保存遇到问题，查看详情") {
+            Button(L("本地保存遇到问题，查看详情")) {
                 onOpenSettings(app.configurationWarning == nil ? .history : .general)
             }.buttonStyle(.link).padding(.top, 9)
         } else if let label = app.previousRetryLabel {
@@ -282,7 +297,7 @@ struct PopoverView: View {
                 }
             }.buttonStyle(.plain)
             Spacer()
-            Button { NSApplication.shared.terminate(nil) } label: { Label("退出", systemImage: "power") }
+            Button { NSApplication.shared.terminate(nil) } label: { Label(L("退出"), systemImage: "power") }
                 .buttonStyle(.plain).keyboardShortcut("q", modifiers: .command)
         }.font(.callout).foregroundStyle(PicWingTheme.muted)
     }
@@ -333,7 +348,7 @@ private struct ClipboardList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("将上传以下\(app.clipboardImageCount)张图片").font(.headline)
+            Text(L("将上传以下%@张图片", app.clipboardImageCount)).font(.headline)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(app.clipboardPreviewInputs) { input in
@@ -342,7 +357,7 @@ private struct ClipboardList: View {
                     }
                 }
             }.frame(height: min(230, CGFloat(app.clipboardImageCount) * 34))
-            Text("如需挑选其中几张，请使用「选择图片」。")
+            Text(L("如需挑选其中几张，请使用「选择图片」。"))
                 .font(.callout).foregroundStyle(PicWingTheme.muted)
         }
         .foregroundStyle(.primary).frame(width: 280).padding(16)

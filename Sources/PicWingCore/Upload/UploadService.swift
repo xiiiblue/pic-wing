@@ -8,6 +8,7 @@ public struct UploadOptions: Sendable, Equatable {
     public var imageOutputFormat: ImageOutputFormat
     public var outputFormat: OutputFormat
     public var stripLocationMetadata: Bool
+    public var useFilenameAsAltText: Bool
 
     public init(
         namingTemplate: String = "{year}/{month}/{timestamp}-{uuid}.{ext}",
@@ -16,7 +17,8 @@ public struct UploadOptions: Sendable, Equatable {
         compressionQuality: Double = 0.82,
         imageOutputFormat: ImageOutputFormat = .original,
         outputFormat: OutputFormat = .markdown,
-        stripLocationMetadata: Bool = true
+        stripLocationMetadata: Bool = true,
+        useFilenameAsAltText: Bool = true
     ) {
         self.namingTemplate = namingTemplate
         self.maximumWidth = maximumWidth
@@ -25,6 +27,7 @@ public struct UploadOptions: Sendable, Equatable {
         self.imageOutputFormat = imageOutputFormat
         self.outputFormat = outputFormat
         self.stripLocationMetadata = stripLocationMetadata
+        self.useFilenameAsAltText = useFilenameAsAltText
     }
 
     public init(configuration: AppConfiguration) {
@@ -35,8 +38,36 @@ public struct UploadOptions: Sendable, Equatable {
             compressionQuality: configuration.compressionQuality,
             imageOutputFormat: configuration.imageOutputFormat,
             outputFormat: configuration.outputFormat,
-            stripLocationMetadata: configuration.stripLocationMetadata
+            stripLocationMetadata: configuration.stripLocationMetadata,
+            useFilenameAsAltText: configuration.useFilenameAsAltText
         )
+    }
+}
+
+/// 历史索引与PicGo共用的稳定字符串。新版本添加的原因码不能让旧版本解码整个索引失败。
+public struct LinkWarningCode: RawRepresentable, Codable, Sendable, Hashable {
+    public let rawValue: String
+    public init(rawValue: String) { self.rawValue = rawValue }
+
+    public static let pending = Self(rawValue: "pending")
+    public static let checkCancelled = Self(rawValue: "checkCancelled")
+    public static let networkError = Self(rawValue: "networkError")
+    public static let unreadableLink = Self(rawValue: "unreadableLink")
+    public static let checkFailed = Self(rawValue: "checkFailed")
+    public static let validationUnavailable = Self(rawValue: "validationUnavailable")
+
+    public var message: String { localizedMessage ?? L("未能验证公开链接。") }
+
+    var localizedMessage: String? {
+        switch self {
+        case .pending: return L("图片已写入，请重新检查公开链接。")
+        case .checkCancelled: return L("上传完成，链接检查已取消。")
+        case .networkError: return L("图片已写入，暂时无法验证链接，请稍后重试。")
+        case .unreadableLink: return L("公开链接未返回可读图片。请检查访问权限或CDN地址。")
+        case .checkFailed: return L("未能验证公开链接。")
+        case .validationUnavailable: return L("图床未提供公开链接检查。请在上传历史中复查链接。")
+        default: return nil
+        }
     }
 }
 
@@ -49,6 +80,7 @@ public struct UploadOutcome: Sendable, Equatable {
     public let processedByteCount: Int
     public let thumbnailData: Data?
     public fileprivate(set) var linkWarning: String?
+    public fileprivate(set) var linkWarningCode: LinkWarningCode?
 
     public init(
         objectKey: String,
@@ -58,7 +90,8 @@ public struct UploadOutcome: Sendable, Equatable {
         mimeType: String,
         processedByteCount: Int,
         thumbnailData: Data?,
-        linkWarning: String? = nil
+        linkWarning: String? = nil,
+        linkWarningCode: LinkWarningCode? = nil
     ) {
         self.objectKey = objectKey
         self.remoteURL = remoteURL
@@ -68,6 +101,7 @@ public struct UploadOutcome: Sendable, Equatable {
         self.processedByteCount = processedByteCount
         self.thumbnailData = thumbnailData
         self.linkWarning = linkWarning
+        self.linkWarningCode = linkWarningCode
     }
 }
 
@@ -76,7 +110,7 @@ public enum UploadServiceError: Error, LocalizedError, Equatable {
 
     public var errorDescription: String? {
         switch self {
-        case .emptyInput: return "没有可上传的图片数据"
+        case .emptyInput: return L("没有可上传的图片数据")
         }
     }
 }
@@ -153,7 +187,8 @@ public struct UploadService: Sendable {
         let formattedOutput = OutputFormatter.format(
             url: remoteURL,
             filename: displayName.isEmpty ? originalFilename : displayName,
-            format: options.outputFormat
+            format: options.outputFormat,
+            useFilenameAsAltText: options.useFilenameAsAltText
         )
         let thumbnailData = imageProcessor.makeThumbnail(data: processed.data)
         return UploadReceipt(outcome: UploadOutcome(
@@ -172,12 +207,20 @@ public struct UploadService: Sendable {
         do {
             try Task.checkCancellation()
             try await provider.validatePublicURL(outcome.remoteURL)
-        } catch is CancellationError {
-            outcome.linkWarning = "上传完成，链接检查已取消。"
-        } catch let error as URLError {
-            outcome.linkWarning = "图片已写入，暂时无法验证链接，请稍后重试。\(error.localizedDescription)"
         } catch {
-            outcome.linkWarning = "公开链接未返回可读图片。请检查访问权限或CDN地址。\(error.localizedDescription)"
+            let code: LinkWarningCode
+            switch error {
+            case is CancellationError, URLError.cancelled: code = .checkCancelled
+            case is PublicURLValidationUnavailable: code = .validationUnavailable
+            case is URLError: code = .networkError
+            default: code = .unreadableLink
+            }
+            outcome.linkWarningCode = code
+            if code == .networkError || code == .unreadableLink {
+                outcome.linkWarning = code.message + " " + error.localizedDescription
+            } else {
+                outcome.linkWarning = code.message
+            }
         }
         return outcome
     }

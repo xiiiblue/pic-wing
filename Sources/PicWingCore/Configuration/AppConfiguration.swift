@@ -8,7 +8,7 @@ public enum ProviderKind: String, Codable, Sendable, CaseIterable, Identifiable 
 
     public var displayName: String {
         switch self {
-        case .s3: return "S3 兼容对象存储"
+        case .s3: return L("S3 兼容对象存储")
         case .github: return "GitHub"
         }
     }
@@ -43,7 +43,7 @@ public struct ProviderConfiguration: Codable, Sendable, Equatable, Identifiable 
 
     public static func s3Template() -> ProviderConfiguration {
         ProviderConfiguration(
-            name: "新的 S3 图床",
+            name: L("新的 S3 图床"),
             kind: .s3,
             s3: S3ProviderConfig(
                 endpoint: "",
@@ -58,7 +58,7 @@ public struct ProviderConfiguration: Codable, Sendable, Equatable, Identifiable 
 
     public static func githubTemplate() -> ProviderConfiguration {
         ProviderConfiguration(
-            name: "新的 GitHub 图床",
+            name: L("新的 GitHub 图床"),
             kind: .github,
             github: GitHubProviderConfig(repo: "", branch: "main", pathPrefix: "", customDomain: nil)
         )
@@ -81,10 +81,10 @@ public struct ProviderConfiguration: Codable, Sendable, Equatable, Identifiable 
     public func publicURL(for objectKey: String) throws -> URL {
         switch kind {
         case .s3:
-            guard let s3 else { throw ProviderFactoryError.malformedProviderConfiguration("缺少S3参数") }
+            guard let s3 else { throw ProviderFactoryError.malformedProviderConfiguration(L("缺少S3参数")) }
             return try s3.publicURL(for: objectKey)
         case .github:
-            guard let github else { throw ProviderFactoryError.malformedProviderConfiguration("缺少GitHub参数") }
+            guard let github else { throw ProviderFactoryError.malformedProviderConfiguration(L("缺少GitHub参数")) }
             return try github.publicURL(for: objectKey)
         }
     }
@@ -115,6 +115,7 @@ public struct AppConfiguration: Codable, Sendable, Equatable {
     public var launchAtLoginEnabled: Bool
     public var globalHotKeyEnabled: Bool
     public var stripLocationMetadata: Bool
+    public var useFilenameAsAltText: Bool
     public var serverTreatsEmptyListAsClipboard: Bool
 
     public init(
@@ -132,6 +133,7 @@ public struct AppConfiguration: Codable, Sendable, Equatable {
         launchAtLoginEnabled: Bool = false,
         globalHotKeyEnabled: Bool = true,
         stripLocationMetadata: Bool = true,
+        useFilenameAsAltText: Bool = true,
         serverTreatsEmptyListAsClipboard: Bool = true
     ) {
         self.providers = providers
@@ -148,6 +150,7 @@ public struct AppConfiguration: Codable, Sendable, Equatable {
         self.launchAtLoginEnabled = launchAtLoginEnabled
         self.globalHotKeyEnabled = globalHotKeyEnabled
         self.stripLocationMetadata = stripLocationMetadata
+        self.useFilenameAsAltText = useFilenameAsAltText
         self.serverTreatsEmptyListAsClipboard = serverTreatsEmptyListAsClipboard
     }
 
@@ -170,6 +173,7 @@ public struct AppConfiguration: Codable, Sendable, Equatable {
             launchAtLoginEnabled: try values.decodeIfPresent(Bool.self, forKey: .launchAtLoginEnabled) ?? Self.default.launchAtLoginEnabled,
             globalHotKeyEnabled: try values.decodeIfPresent(Bool.self, forKey: .globalHotKeyEnabled) ?? Self.default.globalHotKeyEnabled,
             stripLocationMetadata: try values.decodeIfPresent(Bool.self, forKey: .stripLocationMetadata) ?? true,
+            useFilenameAsAltText: try values.decodeIfPresent(Bool.self, forKey: .useFilenameAsAltText) ?? true,
             serverTreatsEmptyListAsClipboard: try values.decodeIfPresent(Bool.self, forKey: .serverTreatsEmptyListAsClipboard) ?? true
         )
     }
@@ -232,7 +236,7 @@ public enum ConfigurationStoreError: Error, LocalizedError {
     case unreadable
 
     public var errorDescription: String? {
-        "无法读取 configuration.json。原文件已保留，请在数据目录恢复一份有效的配置后重启 PicWing。"
+        L("无法读取 configuration.json。原文件已保留，请在数据目录恢复一份有效的配置后重启 PicWing。")
     }
 }
 
@@ -243,9 +247,9 @@ public enum ProviderFactoryError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .malformedProviderConfiguration(let message):
-            return "图床配置不完整：\(message)"
+            return L("图床配置不完整：%@", message)
         case .missingSecret(let providerName):
-            return "图床“\(providerName)”尚未保存访问密钥"
+            return L("图床“%@”尚未保存访问密钥", providerName)
         }
     }
 }
@@ -253,7 +257,7 @@ public enum ProviderFactoryError: Error, LocalizedError, Equatable {
 public enum RuntimeProviderFactory {
     public static func makeProvider(
         from configuration: ProviderConfiguration,
-        keychain: KeychainStore,
+        keychain: any SecretStore,
         secretOverride: String? = nil
     ) throws -> any StorageProvider {
         func resolveSecret() throws -> String {
@@ -267,7 +271,7 @@ public enum RuntimeProviderFactory {
         switch configuration.kind {
         case .s3:
             guard let s3 = configuration.s3 else {
-                throw ProviderFactoryError.malformedProviderConfiguration("缺少 S3 参数")
+                throw ProviderFactoryError.malformedProviderConfiguration(L("缺少 S3 参数"))
             }
             return S3CompatibleProvider(
                 id: configuration.id,
@@ -277,7 +281,7 @@ public enum RuntimeProviderFactory {
             )
         case .github:
             guard let github = configuration.github else {
-                throw ProviderFactoryError.malformedProviderConfiguration("缺少 GitHub 参数")
+                throw ProviderFactoryError.malformedProviderConfiguration(L("缺少 GitHub 参数"))
             }
             return GitHubProvider(
                 id: configuration.id,

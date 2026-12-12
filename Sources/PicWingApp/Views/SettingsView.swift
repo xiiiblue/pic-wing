@@ -3,7 +3,7 @@ import SwiftUI
 
 enum AppVersion {
     static var label: String {
-        guard let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String else { return "开发版" }
+        guard let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String else { return L("开发版") }
         return "v\(short)"
     }
 
@@ -30,6 +30,7 @@ struct SettingsView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 760, minHeight: 520)
+        .defaultAppStorage(appState.settingsDefaults)
         .ignoresSafeArea(.all, edges: .top)
         .tint(PicWingTheme.accent)
     }
@@ -44,7 +45,7 @@ struct SettingsView: View {
                     PicWingBrandMark(size: 36)
                     VStack(alignment: .leading, spacing: 1) {
                         PicWingWordmark()
-                        Text(AppVersion.label)
+                        Text(appState.isDemo ? L("演示模式") : AppVersion.label)
                             .font(.system(size: 12, weight: .medium, design: .rounded))
                             .foregroundStyle(PicWingTheme.muted)
                     }
@@ -58,7 +59,7 @@ struct SettingsView: View {
                     ForEach([SettingsSection.history, .providers, .upload, .server, .general]) { section in
                         if section == .providers {
                             Divider().padding(.horizontal, 8).padding(.vertical, 10)
-                            Text("偏好设置").font(.callout).foregroundStyle(PicWingTheme.muted)
+                            Text(L("偏好设置")).font(.callout).foregroundStyle(PicWingTheme.muted)
                                 .padding(.leading, 12).padding(.bottom, 5)
                         }
                         SidebarNavButton(
@@ -84,7 +85,7 @@ struct SettingsView: View {
                             .background(PicWingTheme.surfaceFill, in: RoundedRectangle(cornerRadius: 9))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint("点击关闭提示")
+                    .accessibilityHint(L("点击关闭提示"))
                     .padding(.horizontal, 12).padding(.bottom, 8)
                 }
                 sidebarFooterStatus
@@ -107,18 +108,20 @@ struct SettingsView: View {
                     Text(appState.serverStatus.editorIntegrationLabel)
                         .font(.system(size: 12, weight: .medium))
                         .lineLimit(1)
+                        .minimumScaleFactor(0.9)
+                        .help(appState.serverStatus.editorIntegrationLabel)
                     Spacer(minLength: 2)
                 }
             }
             .buttonStyle(.plain)
             .foregroundStyle(PicWingTheme.muted)
-            .accessibilityLabel("编辑器接入")
+            .accessibilityLabel(L("编辑器接入"))
             .accessibilityValue(appState.serverStatus.editorIntegrationLabel)
 
             Button {
                 appState.selectedSettingsSection = .providers
             } label: {
-                Label(appState.configuration.activeProvider?.name ?? "未配置图床", systemImage: "cloud")
+                Label(appState.configuration.activeProvider?.name ?? L("未配置图床"), systemImage: "cloud")
                     .font(.system(size: 12))
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -151,9 +154,9 @@ struct SettingsView: View {
                             .font(.callout)
                         Spacer()
                         if appState.preferenceSaveTask != nil {
-                            Button("重新保存") { appState.flushPreferences() }
+                            Button(L("重新保存")) { appState.flushPreferences() }
                         }
-                        Button("打开数据目录") { appState.openDataDirectoryInFinder() }
+                        Button(L("打开数据目录")) { appState.openDataDirectoryInFinder() }
                             .buttonStyle(ActionButtonStyle())
                     }
                     .padding(.horizontal, 28)
@@ -201,7 +204,9 @@ private struct SidebarNavButton: View {
                 Text(section.title)
                     .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? PicWingTheme.accent : PicWingTheme.ink)
-                Spacer()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.9)
+                Spacer(minLength: 0)
                 if historyCount > 0 {
                     Text("\(historyCount)")
                         .font(.system(size: 12, weight: .semibold, design: .rounded))

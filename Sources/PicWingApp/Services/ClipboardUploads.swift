@@ -56,11 +56,11 @@ extension AppState {
         guard acceptsNewUpload() else { return false }
         guard clipboardPreviewVersion == pasteboard.changeCount else {
             refreshClipboardPreview()
-            showToast(.info, message: "剪贴板已变化，请确认新预览后再上传。")
+            showToast(.info, message: L("剪贴板已变化，请确认新预览后再上传。"))
             return false
         }
         guard !isLoadingClipboardPreview else {
-            showToast(.info, message: "正在读取剪贴板，请稍后再试。")
+            showToast(.info, message: L("正在读取剪贴板，请稍后再试。"))
             return false
         }
         guard !clipboardPreviewInputs.isEmpty else {
@@ -68,7 +68,8 @@ extension AppState {
             return false
         }
         return submitManualUpload(clipboardPreviewInputs.map { UploadInput(source: $0.source) }, source: .clipboard)
-}
+    }
+
     /// 全局快捷键和右键菜单没有预览，读取用户触发动作时的内容。
     @discardableResult
     func uploadClipboard() -> Bool {
@@ -78,7 +79,7 @@ extension AppState {
             let inputs = try clipboardImageInputs()
             guard pasteboard.changeCount == version else {
                 refreshClipboardPreview()
-                showToast(.info, message: "剪贴板已变化，请重新上传。")
+                showToast(.info, message: L("剪贴板已变化，请重新上传。"))
                 return false
             }
             return submitManualUpload(inputs, source: .clipboard)
@@ -93,12 +94,12 @@ extension AppState {
         pasteboard.clearContents()
         let copied = pasteboard.setString(value, forType: .string)
         invalidateClipboardPreview(version: pasteboard.changeCount)
-        if !copied { showToast(.error, message: "无法写入剪贴板，请重试。") }
+        if !copied { showToast(.error, message: L("无法写入剪贴板，请重试。")) }
         return copied
     }
 
     func copyText(_ text: String, label: String) {
-        if copyToClipboard(text) { showToast(.info, message: "已复制\(label)") }
+        if copyToClipboard(text) { showToast(.info, message: L("已复制%@", label)) }
     }
 
     func clipboardImageInputs() throws -> [UploadInput] {

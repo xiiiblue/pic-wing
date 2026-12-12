@@ -23,14 +23,14 @@ struct UploadItemProgress: Equatable, Identifiable {
 extension UploadItemState {
     var title: String {
         switch self {
-        case .waiting: return "等待处理"
-        case .processing: return "正在处理图片"
-        case .uploading: return "正在上传"
-        case .checkingLink: return "正在检查公开链接"
-        case .completed: return "已完成"
-        case .linkWarning: return "已写入 · 链接待检查"
-        case .failed: return "未完成"
-        case .cancelled: return "已取消"
+        case .waiting: return L("等待处理")
+        case .processing: return L("正在处理图片")
+        case .uploading: return L("正在上传")
+        case .checkingLink: return L("正在检查公开链接")
+        case .completed: return L("已完成")
+        case .linkWarning: return L("已写入 · 链接待检查")
+        case .failed: return L("未完成")
+        case .cancelled: return L("已取消")
         }
     }
 
@@ -69,19 +69,19 @@ enum ServerStatus: Equatable {
 
     var detailLabel: String {
         switch self {
-        case .stopped: return "可按需开启，菜单栏上传可独立使用。"
-        case .starting: return "正在启动…"
-        case .running(let port): return "运行中 · 127.0.0.1:\(port)"
-        case .failed(let message): return "启动失败：\(message)"
+        case .stopped: return L("可按需开启，菜单栏上传可独立使用。")
+        case .starting: return L("正在启动…")
+        case .running(let port): return L("运行中 · 127.0.0.1:%@", port)
+        case .failed(let message): return L("启动失败：%@", message)
         }
     }
 
     var editorIntegrationLabel: String {
         switch self {
-        case .stopped: return "编辑器接入未开启"
-        case .starting: return "编辑器接入启动中"
-        case .running: return "编辑器接入已开启"
-        case .failed: return "编辑器接入启动失败"
+        case .stopped: return L("编辑器接入未开启")
+        case .starting: return L("编辑器接入启动中")
+        case .running: return L("编辑器接入已开启")
+        case .failed: return L("编辑器接入启动失败")
         }
     }
 }
@@ -114,17 +114,17 @@ enum AppStateError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noActiveProvider: return "尚未配置或选择图床，请先在设置中添加图床"
-        case .emptyClipboard: return "剪贴板中没有可上传的图片"
-        case .noImageFiles: return "没有找到可上传的图片文件"
-        case .uploadAlreadyInProgress: return "已有上传任务正在进行"
-        case .serverStopped: return "本地 HTTP 服务已停止"
-        case .imageTooLarge(let name): return "图片超过 50 MB：\(name)"
-        case .tooManyImages: return "每次最多上传 100 张图片"
-        case .invalidFilePath: return "请提供有效的本地图片文件路径。"
-        case .invalidLocalUploadResponse: return "没有收到有效的本地上传结果"
-        case .providerRemoved: return "原图床已删除，请重新选择图床和图片。"
-        case .targetChanged: return "图床的存储位置已更改，请重新选择图片并确认上传目标。"
+        case .noActiveProvider: return L("尚未配置或选择图床，请先在设置中添加图床")
+        case .emptyClipboard: return L("剪贴板中没有可上传的图片")
+        case .noImageFiles: return L("没有找到可上传的图片文件")
+        case .uploadAlreadyInProgress: return L("已有上传任务正在进行")
+        case .serverStopped: return L("本地 HTTP 服务已停止")
+        case .imageTooLarge(let name): return L("图片超过 50 MB：%@", name)
+        case .tooManyImages: return L("每次最多上传 100 张图片")
+        case .invalidFilePath: return L("请提供有效的本地图片文件路径。")
+        case .invalidLocalUploadResponse: return L("没有收到有效的本地上传结果")
+        case .providerRemoved: return L("原图床已删除，请重新选择图床和图片。")
+        case .targetChanged: return L("图床的存储位置已更改，请重新选择图片并确认上传目标。")
         case .markdownConversion(let message): return message
         }
     }
@@ -132,7 +132,14 @@ enum AppStateError: Error, LocalizedError {
 
 @MainActor
 final class AppState: ObservableObject {
-    static let shared = AppState()
+    static let shared = RunProfile.current.makeState()
+
+    var demoDirectory: URL?
+    let profile: RunProfile
+    var isDevelopment: Bool { profile != .production }
+    var usesPrivateClipboard: Bool { isDevelopment && pasteboard.name != .general }
+    var isDemo: Bool { profile == .demo }
+    let settingsDefaults: UserDefaults
 
     @Published var configuration: AppConfiguration = .default {
         didSet { persistConfiguration() }
@@ -164,14 +171,14 @@ final class AppState: ObservableObject {
         )
     }
     var localUploadReadiness: String {
-        guard let provider = configuration.activeProvider else { return "上传未就绪 · 请先添加图床" }
-        return "当前图床 · \(provider.name) · 上传时检查写入和链接"
+        guard let provider = configuration.activeProvider else { return L("上传未就绪 · 请先添加图床") }
+        return L("当前图床 · %@ · 上传时检查写入和链接", provider.name)
     }
 
     private(set) var configurationLoaded = false
     let configurationStore: ConfigurationStore
     let historyStore: HistoryStore
-    let keychain: KeychainStore
+    let keychain: any SecretStore
     let pasteboard: NSPasteboard
     let makeRuntimeProvider: (ProviderConfiguration) throws -> any StorageProvider
     let loadRemoteImage: @Sendable (URL) async throws -> Data
@@ -182,7 +189,7 @@ final class AppState: ObservableObject {
     var manualUploadTask: Task<Void, Never>?
     var unpersistedHistory: [UploadRecord] = []
     var updatingSavedConfiguration = false
-    let hotKeyManager = GlobalHotKeyManager()
+    let hotKeyManager: any HotKeyRegistering
     @Published var serverError: String?
     @Published var hotKeyError: String?
     @Published var launchError: String?
@@ -200,27 +207,46 @@ final class AppState: ObservableObject {
     var clipboardPreviewVersion: Int?
 
     init(
+        profile: RunProfile = .production,
+        hotKeyManager: any HotKeyRegistering = GlobalHotKeyManager(),
         configurationStore: ConfigurationStore = ConfigurationStore(),
         historyStore: HistoryStore = .defaultStore(),
-        keychain: KeychainStore = KeychainStore(),
+        keychain: any SecretStore = KeychainStore(),
         pasteboard: NSPasteboard = .general,
         loadRemoteImage: @escaping @Sendable (URL) async throws -> Data = { try await RemoteImageLoader.load($0) },
         validateHistoryLink: @escaping @Sendable (URL) async throws -> Void = { try await PublicImageURLValidator.validate($0) },
         localUploadToken: (() throws -> String)? = nil,
         makeRuntimeProvider: ((ProviderConfiguration) throws -> any StorageProvider)? = nil
     ) {
+        self.profile = profile
+        self.hotKeyManager = hotKeyManager
+        switch profile {
+        case .production: self.settingsDefaults = .standard
+        case .development: self.settingsDefaults = UserDefaults(suiteName: "com.picwing.development")!
+        case .demo: self.settingsDefaults = UserDefaults(suiteName: "com.picwing.demo")!
+        }
         self.configurationStore = configurationStore
         self.historyStore = historyStore
         self.keychain = keychain
         self.pasteboard = pasteboard
-        self.loadRemoteImage = loadRemoteImage
-        self.validateHistoryLink = validateHistoryLink
-        self.localUploadToken = localUploadToken ?? { try Self.loadUploadToken(from: keychain) }
-        self.makeRuntimeProvider = makeRuntimeProvider ?? { provider in
-            try RuntimeProviderFactory.makeProvider(from: provider, keychain: keychain)
+        if profile == .demo {
+            self.loadRemoteImage = { _ in throw URLError(.notConnectedToInternet) }
+            self.validateHistoryLink = { _ in }
+            self.localUploadToken = { throw AppStateError.serverStopped }
+            self.makeRuntimeProvider = { DemoStorage(id: $0.id, name: $0.name) }
+        } else {
+            self.loadRemoteImage = loadRemoteImage
+            self.validateHistoryLink = validateHistoryLink
+            self.localUploadToken = localUploadToken ?? { try Self.loadUploadToken(from: keychain) }
+            self.makeRuntimeProvider = makeRuntimeProvider ?? { provider in
+                try RuntimeProviderFactory.makeProvider(from: provider, keychain: keychain)
+            }
         }
         do {
             self.configuration = try configurationStore.load()
+            if profile != .production && !FileManager.default.fileExists(atPath: configurationStore.url.path) {
+                self.configuration.globalHotKeyEnabled = false
+            }
             configurationLoaded = true
         } catch {
             configurationWarning = error.localizedDescription
@@ -231,7 +257,7 @@ final class AppState: ObservableObject {
         guard !didStart else { return }
         didStart = true
         Task { await reloadHistory() }
-        guard configurationLoaded else { return }
+        guard configurationLoaded, !isDemo else { return }
         refreshStoredSecrets()
         syncLoginItem()
         restartServer()
@@ -248,6 +274,8 @@ final class AppState: ObservableObject {
         picGoServer?.stop()
         picGoServer = nil
         hotKeyManager.unregister()
+        if usesPrivateClipboard { pasteboard.releaseGlobally() }
+        if let demoDirectory { try? FileManager.default.removeItem(at: demoDirectory) }
     }
 
     func openSettings(section: SettingsSection? = nil) {
@@ -283,18 +311,18 @@ final class AppState: ObservableObject {
 
     func notifySuccess(count: Int, copiedFormat: OutputFormat?, warning: String?) {
         setTransientFeedback(.success, duration: 1.8)
-        var message = "已上传 \(count) 张图片"
-        if let copiedFormat { message += "，已复制 \(copiedFormat.displayName)" }
-        if let warning { message += "。\(warning)" }
+        var message = count == 1 ? L("已上传1张图片") : L("已上传 %@ 张图片", count)
+        if let copiedFormat { message += L("，已复制 %@", copiedFormat.displayName) }
+        if let warning { message += " · \(warning)" }
         showToast(.success, message: message, duration: warning == nil ? 2.6 : 5)
-        NotificationService.shared.send(title: "PicWing 上传成功", body: message)
+        NotificationService.shared.send(title: L("PicWing 上传成功"), body: message)
     }
 
     func notifyFailure(_ error: Error) {
         setTransientFeedback(.failure, duration: 2.4)
         showToast(.error, message: error.localizedDescription, duration: 4.0)
         NotificationService.shared.send(
-            title: "PicWing 上传失败",
+            title: L("PicWing 上传失败"),
             body: error.localizedDescription
         )
     }

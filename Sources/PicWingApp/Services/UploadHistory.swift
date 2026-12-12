@@ -18,31 +18,32 @@ extension AppState {
             formattedOutput(for: $0, format: configuration.outputFormat)
         }
         guard !links.isEmpty else {
-            showToast(.info, message: "没有已通过检查的链接。")
+            showToast(.info, message: L("没有已通过检查的链接。"))
             return
         }
-        copyText(links.joined(separator: "\n"), label: "\(links.count)个可用链接")
+        copyText(links.joined(separator: "\n"), label: links.count == 1 ? L("1个可用链接") : L("%@个可用链接", links.count))
     }
 
     func formattedOutput(for record: UploadRecord, format: OutputFormat? = nil) -> String {
-        guard let format else { return record.formattedOutput }
+        if format == nil && configuration.useFilenameAsAltText { return record.formattedOutput }
         let baseName = (record.filename as NSString).deletingPathExtension
         return OutputFormatter.format(
             url: record.remoteURL,
             filename: baseName.isEmpty ? record.filename : baseName,
-            format: format
+            format: format ?? configuration.outputFormat,
+            useFilenameAsAltText: configuration.useFilenameAsAltText
         )
     }
 
     @discardableResult
     func copyFormattedOutput(for record: UploadRecord, format: OutputFormat? = nil) -> Bool {
-        if let warning = record.linkWarning {
+        if let warning = record.localizedLinkWarning {
             showToast(.error, message: warning)
             return false
         }
         guard copyToClipboard(formattedOutput(for: record, format: format)) else { return false }
-        let label = format?.displayName ?? "链接"
-        showToast(.info, message: "已复制 \(label)")
+        let label = format?.displayName ?? L("链接")
+        showToast(.info, message: L("已复制 %@", label))
         return true
     }
 
@@ -70,16 +71,17 @@ extension AppState {
         defer { checkingHistoryLinks.remove(record.id) }
         guard history.contains(where: { $0.id == record.id && $0.remoteURL == record.remoteURL }) else { return }
         guard replacement == nil || replacementURL(for: record) == replacement else {
-            showToast(.error, message: "图床设置已变化，请重新确认链接。")
+            showToast(.error, message: L("图床设置已变化，请重新确认链接。"))
             return
         }
         do {
             try await validateHistoryLink(replacement ?? record.remoteURL)
         } catch {
-            let message = "未能验证公开链接。\(error.localizedDescription)"
+            let message = L("未能验证公开链接。%@", error.localizedDescription)
             // 新地址不可用时保留原链接及其验证状态。
             if replacement == nil, let index = history.firstIndex(where: { $0.id == record.id }) {
                 history[index].linkWarning = message
+                history[index].linkWarningCode = .checkFailed
                 updateItemStatus(history[index])
             }
             showToast(.error, message: message)
@@ -87,7 +89,7 @@ extension AppState {
         }
 
         guard replacement == nil || replacementURL(for: record) == replacement else {
-            showToast(.error, message: "验证期间图床设置已变化，请重新确认链接。")
+            showToast(.error, message: L("验证期间图床设置已变化，请重新确认链接。"))
             return
         }
         await storeVerifiedLink(record, replacement: replacement, announce: true)
@@ -114,10 +116,10 @@ extension AppState {
             history[index] = verified
             updateItemStatus(verified)
             if announce {
-                showToast(.success, message: replacement == nil ? "链接已通过检查" : "已验证并更新公开链接")
+                showToast(.success, message: replacement == nil ? L("链接已通过检查") : L("已验证并更新公开链接"))
             }
         } catch {
-            historyWarning = "无法更新链接状态：\(error.localizedDescription)"
+            historyWarning = L("无法更新链接状态：%@", error.localizedDescription)
         }
     }
 
@@ -148,7 +150,7 @@ extension AppState {
         } catch {
             let pending = (try? await historyStore.pendingRecords()) ?? []
             history = boundedHistory(unpersistedHistory + pending + history)
-            historyWarning = "无法读取上传历史。原文件已保留。\(error.localizedDescription)"
+            historyWarning = L("无法读取上传历史。原文件已保留。%@", error.localizedDescription)
         }
     }
 
@@ -162,7 +164,7 @@ extension AppState {
             historyWarning = nil
         } catch {
             history = boundedHistory(unpersistedHistory + history)
-            historyWarning = "无法保存历史，请修复文件后重试。\(error.localizedDescription)"
+            historyWarning = L("无法保存历史，请修复文件后重试。%@", error.localizedDescription)
         }
     }
 
@@ -184,7 +186,7 @@ extension AppState {
                 try await historyStore.clear()
                 unpersistedHistory.removeAll()
                 await reloadHistory()
-                showToast(.info, message: "已清空本地上传历史")
+                showToast(.info, message: L("已清空本地上传历史"))
             } catch {
                 historyWarning = error.localizedDescription
             }

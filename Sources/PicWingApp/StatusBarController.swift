@@ -1,7 +1,20 @@
 import AppKit
 import Combine
+import PicWingCore
 import SwiftUI
 import UniformTypeIdentifiers
+
+extension AppState {
+    var environmentBadge: String? {
+        if isDemo { return L("演示") }
+        return isDevelopment ? L("开发版") : nil
+    }
+
+    var environmentDescription: String {
+        if isDemo { return L("演示模式，使用模拟图床和独立剪贴板") }
+        return usesPrivateClipboard ? L("开发版，使用独立的配置、历史和剪贴板") : L("开发版，使用系统剪贴板")
+    }
+}
 
 @MainActor
 final class StatusBarController: NSObject, NSPopoverDelegate {
@@ -35,8 +48,6 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         guard let button = statusItem.button else { return }
         statusButton = button
         button.imagePosition = .imageOnly
-        button.toolTip = "PicWing — 点击打开面板，或拖拽图片至此上传"
-        button.setAccessibilityLabel("PicWing")
         button.target = self
         button.action = #selector(togglePopover)
         updateIcon(feedback: .idle, dragHovering: false)
@@ -108,35 +119,39 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         closePopover()
         let menu = NSMenu()
         menu.autoenablesItems = false
+        if appState.environmentBadge != nil {
+            menu.addItem(withTitle: appState.environmentDescription, action: nil, keyEquivalent: "").isEnabled = false
+            menu.addItem(.separator())
+        }
         if appState.isUploading {
-            menu.addItem(withTitle: "正在处理当前任务…", action: nil, keyEquivalent: "").isEnabled = false
+            menu.addItem(withTitle: L("正在处理当前任务…"), action: nil, keyEquivalent: "").isEnabled = false
             menu.addItem(.separator())
         }
 
-        let uploadClipItem = NSMenuItem(title: "上传剪贴板图片", action: #selector(menuUploadClipboard), keyEquivalent: "")
+        let uploadClipItem = NSMenuItem(title: L("上传剪贴板图片"), action: #selector(menuUploadClipboard), keyEquivalent: "")
         uploadClipItem.target = self
         uploadClipItem.isEnabled = !appState.isUploading
         menu.addItem(uploadClipItem)
 
-        let uploadFileItem = NSMenuItem(title: "选择文件上传…", action: #selector(menuUploadFiles), keyEquivalent: "")
+        let uploadFileItem = NSMenuItem(title: L("选择文件上传…"), action: #selector(menuUploadFiles), keyEquivalent: "")
         uploadFileItem.target = self
         uploadFileItem.isEnabled = !appState.isUploading
         menu.addItem(uploadFileItem)
 
-        let markdownItem = NSMenuItem(title: appState.markdownSession == nil ? "转换Markdown文件…" : "查看Markdown任务…", action: #selector(menuConvertMarkdown), keyEquivalent: "")
+        let markdownItem = NSMenuItem(title: appState.markdownSession == nil ? L("转换Markdown文件…") : L("查看Markdown任务…"), action: #selector(menuConvertMarkdown), keyEquivalent: "")
         markdownItem.target = self
         markdownItem.isEnabled = !appState.isUploading || appState.markdownSession != nil
         menu.addItem(markdownItem)
 
         menu.addItem(.separator())
 
-        let settingsItem = NSMenuItem(title: "设置…", action: #selector(menuOpenSettings), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: L("设置…"), action: #selector(menuOpenSettings), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "退出 PicWing", action: #selector(menuQuit), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: L("退出 %@", appName), action: #selector(menuQuit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -178,34 +193,39 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         return image
     }()
 
+    private var appName: String {
+        appState.environmentBadge.map { "PicWing · " + $0 } ?? "PicWing"
+    }
+
     private func updateIcon(feedback: StatusBarFeedback, dragHovering: Bool) {
         guard let button = statusButton else { return }
-        button.toolTip = appState.isUploading ? "PicWing正在处理任务，点击查看进度" : "点击打开PicWing，或拖入图片上传"
+        let hint = appState.isUploading ? L("点击查看上传进度") : L("点击打开面板，或拖入图片上传")
+        button.toolTip = appState.environmentBadge == nil ? "PicWing — " + hint : appState.environmentDescription + "\n" + hint
         let symbolName: String
         let tintColor: NSColor
         let status: String
 
         if dragHovering {
-            status = "松开以上传图片"
+            status = L("松开以上传图片")
             symbolName = "arrow.down.doc.fill"
             tintColor = .controlAccentColor
         } else {
             switch feedback {
             case .idle:
-                button.setAccessibilityLabel("PicWing")
+                button.setAccessibilityLabel(appName)
                 button.contentTintColor = nil
                 button.image = Self.menuBarMark
                 return
             case .uploading:
-                status = "正在上传"
+                status = L("正在上传")
                 symbolName = "arrow.up.circle.fill"
                 tintColor = .systemBlue
             case .success:
-                status = "上传成功"
+                status = L("上传成功")
                 symbolName = "checkmark.circle.fill"
                 tintColor = .systemGreen
             case .failure:
-                status = "上传遇到问题"
+                status = L("上传遇到问题")
                 symbolName = "exclamationmark.triangle.fill"
                 tintColor = .systemRed
             }
@@ -215,7 +235,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "PicWing")?
             .withSymbolConfiguration(config)
         image?.isTemplate = true
-        button.setAccessibilityLabel("PicWing，\(status)")
+        button.setAccessibilityLabel(appName + " · " + status)
         button.image = image
         button.contentTintColor = tintColor
     }

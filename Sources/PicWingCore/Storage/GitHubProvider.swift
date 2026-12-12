@@ -144,7 +144,7 @@ extension GitHubProviderConfig {
     func parseRepository() throws -> (String, String) {
         let parts = repo.split(separator: "/").map(String.init)
         guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else {
-            throw StorageProviderError.invalidConfiguration("GitHub repo 必须使用 owner/repo 格式")
+            throw StorageProviderError.invalidConfiguration(L("GitHub repo 必须使用 owner/repo 格式"))
         }
         return (parts[0], parts[1])
     }
@@ -162,7 +162,7 @@ extension GitHubProviderConfig {
         let path = [owner, repository, branch, fullRepositoryPath(for: objectKey)].joined(separator: "/")
         components.percentEncodedPath = S3CompatibleProvider.joinedEncodedPath(path)
         guard let url = components.url else {
-            throw StorageProviderError.invalidConfiguration("无法构造 GitHub raw URL")
+            throw StorageProviderError.invalidConfiguration(L("无法构造 GitHub raw URL"))
         }
         return url
     }

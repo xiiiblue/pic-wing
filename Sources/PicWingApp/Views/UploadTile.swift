@@ -37,6 +37,7 @@ struct UploadTile: View {
             .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: lifted)
             .accessibilityHidden(true)
             Text(title).font(.system(size: 14, weight: .semibold))
+                .lineLimit(1).minimumScaleFactor(0.9)
                 .foregroundStyle(enabled ? PicWingTheme.ink : PicWingTheme.muted)
             Text(subtitle).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
                 .foregroundStyle(PicWingTheme.muted)
