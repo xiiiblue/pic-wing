@@ -12,7 +12,7 @@ let package = Package(
         .executable(name: "PicWing", targets: ["PicWingApp"])
     ],
     dependencies: [
-        .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.7.1")
+        .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0")
     ],
     targets: [
         .target(
