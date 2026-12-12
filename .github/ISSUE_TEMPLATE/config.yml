@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 私密安全报告 / Private vulnerability report
+    url: https://github.com/xiiiblue/pic-wing/security/advisories/new
+    about: 请勿在公开Issue中披露安全问题 / Report security issues privately
