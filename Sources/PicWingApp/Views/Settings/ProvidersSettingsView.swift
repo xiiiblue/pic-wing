@@ -22,10 +22,10 @@ struct ProvidersSettingsView: View {
                 if let errorMessage {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(PicWingTheme.failure)
                         Text(errorMessage)
                             .font(.callout)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(PicWingTheme.failure)
                         Spacer()
                     }
                     .padding(10)
@@ -128,7 +128,7 @@ struct ProvidersSettingsView: View {
                 .padding(.vertical, 6.5)
                 .background(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(PicWingTheme.actionBlue)
+                        .fill(PicWingTheme.actionFill)
                 )
             }
             .menuStyle(.borderlessButton)
@@ -139,7 +139,7 @@ struct ProvidersSettingsView: View {
 
     private var emptyStateCard: some View {
         HStack(spacing: 14) {
-            Image(systemName: "icloud.and.arrow.up")
+            Image(systemName: "photo.on.rectangle.angled")
                 .font(.system(size: 23, weight: .medium))
                 .foregroundStyle(.white)
                 .frame(width: 46, height: 46)
@@ -157,7 +157,8 @@ struct ProvidersSettingsView: View {
             Spacer(minLength: 0)
         }
         .padding(18)
-        .background(PicWingTheme.uploadGradient, in: RoundedRectangle(cornerRadius: PicWingTheme.cardCornerRadius))
+        .background { LandscapeBackdrop(style: .provider) }
+        .clipShape(RoundedRectangle(cornerRadius: PicWingTheme.cardCornerRadius, style: .continuous))
     }
 
     private var quickAddPresetsCard: some View {
@@ -447,7 +448,7 @@ private struct ProviderEditorSheet: View {
             HStack(spacing: 10) {
                 SidebarIconBadge(
                     systemImage: provider.kind == .s3 ? "externaldrive.fill" : "chevron.left.forwardslash.chevron.right",
-                    color: provider.kind == .s3 ? .blue : .indigo,
+                    color: selectedPreset?.brandColor ?? .indigo,
                     size: 28
                 )
                 VStack(alignment: .leading, spacing: 1) {
@@ -483,10 +484,10 @@ private struct ProviderEditorSheet: View {
             if let saveError {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(PicWingTheme.failure)
                     Text(saveError)
                         .font(.callout)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(PicWingTheme.failure)
                     Spacer()
                 }
                 .padding(.horizontal, 20)
@@ -502,7 +503,7 @@ private struct ProviderEditorSheet: View {
                 Button {
                     runTest(.upload)
                 } label: {
-                    Label("上传测试图并验证", systemImage: "icloud.and.arrow.up")
+                    Label("上传测试图并验证", systemImage: "arrow.up.to.line")
                 }
                 .buttonStyle(ActionButtonStyle(emphasis: verifiedAt == nil ? .primary : .secondary))
                 .disabled(activeTest != nil)
@@ -666,7 +667,7 @@ private struct ProviderEditorSheet: View {
             if let issue = validationIssue, issue.field == field {
                 Label(issue.message, systemImage: "exclamationmark.circle.fill")
                     .font(.callout)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(PicWingTheme.failure)
             }
         }
         .id(field)
@@ -706,7 +707,7 @@ private struct ProviderEditorSheet: View {
                 HStack {
                     if outcome.linkWarning == nil {
                         Label("测试图已写入，公开链接可读取", systemImage: "checkmark.circle.fill")
-                            .foregroundStyle(.green)
+                            .foregroundStyle(PicWingTheme.success)
                         Spacer()
                         Button("复制Markdown") { appState.copyText(outcome.formattedOutput, label: "Markdown") }
                             .buttonStyle(ActionButtonStyle())
@@ -735,7 +736,7 @@ private struct ProviderEditorSheet: View {
                 if let testMessage {
                     HStack(alignment: .top) {
                         Image(systemName: testSucceeded == true ? "checkmark.circle.fill" : "xmark.circle.fill")
-                            .foregroundStyle(testSucceeded == true ? .green : .red)
+                            .foregroundStyle(testSucceeded == true ? PicWingTheme.success : PicWingTheme.failure)
                             .accessibilityHidden(true)
                         testDetails(testMessage)
                     }

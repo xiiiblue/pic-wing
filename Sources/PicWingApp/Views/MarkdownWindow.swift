@@ -104,7 +104,7 @@ private struct MarkdownReview: View {
             }
             if let message = session.message {
                 Text(message).font(.callout).textSelection(.enabled).lineLimit(3).help(message)
-                    .foregroundStyle(session.phase == .failed ? .red : .primary).padding(.horizontal, 22).padding(.top, 10)
+                    .foregroundStyle(session.phase == .failed ? PicWingTheme.failure : .primary).padding(.horizontal, 22).padding(.top, 10)
             }
             if let warning = app.historyWarning {
                 Text("历史未保存。\(warning)").font(.callout).foregroundStyle(PicWingTheme.attention).lineLimit(2).help(warning)
@@ -135,7 +135,7 @@ private struct MarkdownReview: View {
             }
             Spacer(minLength: 8)
             if session.links[row.source] != nil {
-                Label("已验证", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                Label("已验证", systemImage: "checkmark.circle.fill").foregroundStyle(PicWingTheme.success)
             } else if let input = session.inputs[row.source], session.phase == .transferring,
                       let item = app.uploadItems.first(where: { $0.id == input.id }) {
                 Text(item.state.title).font(.callout).foregroundStyle(PicWingTheme.muted)

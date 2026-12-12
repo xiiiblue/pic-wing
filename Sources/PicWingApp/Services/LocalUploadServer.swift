@@ -178,8 +178,7 @@ extension AppState {
 
     static let testImageFilename = "PicWing-test.png"
 
-    // 72 × 72 PNG测试图。两种验证入口共用同一张图。
-    static let testImage = Data(base64Encoded: """
-        iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAIAAADajyQQAAAAuElEQVR42u3Zyw0DIQwFQDeTylJ+inAqSMTCetck88QNDgxIFp94PF8/2QIMDAwMDAwMDAwMDAwMbCtYfsjesPyaXWE5kP1gORywBrA8mD1gOZXusFxIX9jIvC+zRYe9qrCBXaI60RbdVGfZorpgTHSdYou7ymB1kYzqk/v0gEVbCezofawRbHyZF2HTtqi+Pi4Om7Z5GgADAwMDAwMDAwMD+3eYP2gwMDAwMDAwMDAwMDAwMLAb2hvjI3rxCZOQZwAAAABJRU5ErkJggg==
-        """)!
+    static var testImage: Data {
+        get throws { try PicWingArtwork.png(pixels: 72, appIcon: false) }
+    }
 }

@@ -165,27 +165,45 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         NSApplication.shared.terminate(nil)
     }
 
+    static let menuBarMark: NSImage = {
+        let image = NSImage(size: NSSize(width: 20, height: 20), flipped: true) { rect in
+            guard let context = NSGraphicsContext.current?.cgContext else { return false }
+            PicWingArtwork.drawBird(in: context, rect: rect, monochrome: true)
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "PicWing"
+        return image
+    }()
+
     private func updateIcon(feedback: StatusBarFeedback, dragHovering: Bool) {
         guard let button = statusButton else { return }
         button.toolTip = appState.isUploading ? "PicWing正在处理任务，点击查看进度" : "点击打开PicWing，或拖入图片上传"
         let symbolName: String
-        let tintColor: NSColor?
+        let tintColor: NSColor
+        let status: String
 
         if dragHovering {
+            status = "松开以上传图片"
             symbolName = "arrow.down.doc.fill"
             tintColor = .controlAccentColor
         } else {
             switch feedback {
             case .idle:
-                symbolName = "icloud.and.arrow.up"
-                tintColor = nil
+                button.setAccessibilityLabel("PicWing")
+                button.contentTintColor = nil
+                button.image = Self.menuBarMark
+                return
             case .uploading:
+                status = "正在上传"
                 symbolName = "arrow.up.circle.fill"
-                tintColor = .systemBlue
+                tintColor = .systemTeal
             case .success:
+                status = "上传成功"
                 symbolName = "checkmark.circle.fill"
                 tintColor = .systemGreen
             case .failure:
+                status = "上传遇到问题"
                 symbolName = "exclamationmark.triangle.fill"
                 tintColor = .systemRed
             }
@@ -194,7 +212,8 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
         let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .medium)
         let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: "PicWing")?
             .withSymbolConfiguration(config)
-        image?.isTemplate = (tintColor == nil)
+        image?.isTemplate = true
+        button.setAccessibilityLabel("PicWing，\(status)")
         button.image = image
         button.contentTintColor = tintColor
     }

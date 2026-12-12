@@ -26,7 +26,7 @@ struct GeneralSettingsView: View {
                     }
 
                     if let error = appState.launchError {
-                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(PicWingTheme.failure)
                     }
                     if Bundle.main.bundleIdentifier == nil {
                         Label("当前未从 .app Bundle 运行，开机自启与系统通知可能受 macOS 限制。", systemImage: "info.circle")
@@ -55,7 +55,7 @@ struct GeneralSettingsView: View {
                     if let error = appState.hotKeyError {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
                             .font(.callout)
-                            .foregroundStyle(.red)
+                            .foregroundStyle(PicWingTheme.failure)
                     }
                     Divider()
                     VStack(alignment: .leading, spacing: 4) {
@@ -102,8 +102,7 @@ struct GeneralSettingsView: View {
                         PicWingBrandMark(size: 46)
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 8) {
-                                Text("PicWing")
-                                    .font(.system(size: 16, weight: .bold))
+                                PicWingWordmark()
                                 Text(AppVersion.full)
                                     .font(.system(size: 12, weight: .medium, design: .rounded))
                                     .foregroundStyle(PicWingTheme.muted)

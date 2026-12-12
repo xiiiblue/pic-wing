@@ -41,11 +41,9 @@ struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
-                    PicWingBrandMark(size: 33)
-                        .accessibilityHidden(true)
+                    PicWingBrandMark(size: 36)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("PicWing")
-                            .font(.system(size: 16, weight: .bold))
+                        PicWingWordmark()
                         Text(AppVersion.label)
                             .font(.system(size: 12, weight: .medium, design: .rounded))
                             .foregroundStyle(PicWingTheme.muted)
@@ -81,7 +79,7 @@ struct SettingsView: View {
                     Button { appState.dismissToast() } label: {
                         Text(toast.message).font(.callout).lineLimit(3).help(toast.message)
                             .multilineTextAlignment(.leading)
-                            .foregroundStyle(toast.kind == .error ? Color.red : PicWingTheme.accent)
+                            .foregroundStyle(toast.kind == .error ? PicWingTheme.failure : PicWingTheme.accent)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                             .background(PicWingTheme.surfaceFill, in: RoundedRectangle(cornerRadius: 9))
                     }
@@ -149,7 +147,7 @@ struct SettingsView: View {
                 if let warning = appState.configurationWarning {
                     HStack {
                         Label(warning, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(PicWingTheme.failure)
                             .font(.callout)
                         Spacer()
                         if appState.preferenceSaveTask != nil {
@@ -197,12 +195,12 @@ private struct SidebarNavButton: View {
             HStack(spacing: 10) {
                 Image(systemName: section.systemImage)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(isSelected ? PicWingTheme.accent : .secondary)
+                    .foregroundStyle(isSelected ? PicWingTheme.accent : PicWingTheme.muted)
                     .frame(width: 20)
                     .accessibilityHidden(true)
                 Text(section.title)
                     .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                    .foregroundStyle(isSelected ? PicWingTheme.accent : .primary)
+                    .foregroundStyle(isSelected ? PicWingTheme.accent : PicWingTheme.ink)
                 Spacer()
                 if historyCount > 0 {
                     Text("\(historyCount)")

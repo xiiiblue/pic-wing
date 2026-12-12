@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-VERSION="0.4.0"
-BUILD_NUMBER="4"
+VERSION="0.4.1"
+BUILD_NUMBER="5"
 UNIVERSAL_DMG=false
 BUILD_ARGS=(-c release)
 
@@ -45,7 +45,9 @@ cp "$ROOT_DIR/.build/checkouts/swift-markdown/NOTICE.txt" "$RESOURCES_DIR/Licens
 cp "$ROOT_DIR/.build/checkouts/swift-cmark/COPYING" "$RESOURCES_DIR/Licenses/Swift-CMark-COPYING"
 
 ICONSET_DIR="$STAGE_DIR/PicWing.iconset"
-swift "$ROOT_DIR/Scripts/generate-icon.swift" "$ICONSET_DIR"
+xcrun swiftc -parse-as-library "$ROOT_DIR/Sources/PicWingApp/Views/PicWingArtwork.swift" \
+    "$ROOT_DIR/Scripts/generate-icon.swift" -o "$STAGE_DIR/generate-icon"
+"$STAGE_DIR/generate-icon" "$ICONSET_DIR"
 iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
 
 cat > "$CONTENTS_DIR/Info.plist" <<PLIST

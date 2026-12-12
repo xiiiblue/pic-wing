@@ -88,9 +88,9 @@ struct ServerSettingsView: View {
             }
             if validPort == nil {
                 Label("请输入1到65535之间的整数。当前设置未更改。", systemImage: "exclamationmark.circle")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(PicWingTheme.failure)
             } else if let error = appState.serverError {
-                Label(error, systemImage: "exclamationmark.circle").foregroundStyle(.red)
+                Label(error, systemImage: "exclamationmark.circle").foregroundStyle(PicWingTheme.failure)
             }
             Divider()
             Toggle("兼容PicGo空列表上传剪贴板", isOn: $appState.configuration.serverTreatsEmptyListAsClipboard)
@@ -145,7 +145,7 @@ struct ServerSettingsView: View {
     private func verificationMessage(_ message: String, passed: Bool) -> some View {
         Label(message, systemImage: passed ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
             .font(.callout)
-            .foregroundStyle(passed ? .green : .orange)
+            .foregroundStyle(passed ? PicWingTheme.success : PicWingTheme.attention)
             .textSelection(.enabled)
     }
 

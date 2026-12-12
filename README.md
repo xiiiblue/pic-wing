@@ -1,15 +1,18 @@
-# PicWing
+# <img src="docs/images/picwing.png" width="52" align="absmiddle" alt=""> PicWing
 
 PicWing是一款原生的macOS菜单栏图床工具。把截图或本地图片上传到S3兼容的对象存储或GitHub仓库后，即可复制Markdown、HTML或纯链接。支持PicGo协议的编辑器也可以通过本地接口上传。
 
 [下载Mac通用DMG](https://github.com/xiiiblue/pic-wing/releases/latest) · 支持Apple Silicon和Intel，要求macOS 14或更新版本。
 
-<img src="docs/images/upload-panel.jpg" alt="PicWing菜单栏上传面板，展示选图、剪贴板、复制格式和最近上传记录" width="420">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/upload-panel-dark.jpg">
+  <img src="docs/images/upload-panel.jpg" alt="PicWing菜单栏上传面板，展示选图、剪贴板、复制格式和最近上传记录" width="444">
+</picture>
 
 ## 快速开始
 
 1. 从发布页下载DMG，打开后把PicWing拖到「应用程序」。发行包使用临时签名，首次启动可能出现macOS安全提示。[Apple关于打开下载应用的说明](https://support.apple.com/zh-cn/102445)
-2. 打开PicWing，点菜单栏云朵图标，再点「添加图床」。选择服务商，填写存储桶或仓库和访问密钥。使用R2时还要填读者能直接打开的公开地址。
+2. 打开PicWing，点菜单栏的飞鸟图标，再点「添加图床」。选择服务商，填写存储桶或仓库和访问密钥。使用R2时还要填读者能直接打开的公开地址。
 3. 点「上传测试图并验证」。写入和公开读取均通过后保存。测试图片留在图床的`picwing-test/`目录，可按界面显示的对象键自行删除。
 4. 在菜单栏确认图床和复制格式，选择图片或拖入文件。剪贴板里有多张图片时，可先点清单图标查看文件名。点「上传剪贴板」会提交显示的全部图片。
 
@@ -238,6 +241,7 @@ PicWing 实现的是 PicGo Server 的 `/upload` 协议。Typora 的 PicGo.app �
 - GitHub Contents API 请求体与自定义域名 URL
 - 命名模板与不安全字符清理
 - PNG/JPEG 识别、缩放和转码
+- 应用图标尺寸与留白、菜单栏图标、测试图和深浅色界面的文字对比度
 - 输出格式转义
 - Markdown跨行引用、缩进、混合编码、目录外文件、取消后另存与续传
 - 剪贴板版本变化、图床切换、密钥轮换、历史迁移与CDN修复

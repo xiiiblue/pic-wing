@@ -3,38 +3,28 @@ import PicWingCore
 import SwiftUI
 
 enum PicWingTheme {
-    static let actionBlue = Color(red: 0.12, green: 0.33, blue: 0.72)
-    static let accent = adaptive(light: (0.13, 0.35, 0.71), dark: (0.58, 0.73, 1))
-    static let muted = adaptive(light: (0.32, 0.36, 0.43), dark: (0.71, 0.75, 0.82))
-    static let attention = adaptive(light: (0.58, 0.30, 0.03), dark: (1, 0.74, 0.4))
-    static let canvas = adaptive(light: (0.95, 0.96, 0.98), dark: (0.09, 0.10, 0.13))
-    static let sidebar = adaptive(light: (0.90, 0.93, 0.97), dark: (0.12, 0.14, 0.19))
-    static let surfaceFill = adaptive(light: (1, 1, 1), dark: (0.14, 0.16, 0.21))
-    static let insetFill = adaptive(light: (0.92, 0.94, 0.97), dark: (0.19, 0.22, 0.28))
-
-    static let brandGradient = LinearGradient(
-        colors: [
-            Color(red: 0.20, green: 0.52, blue: 0.98),
-            Color(red: 0.36, green: 0.34, blue: 0.92)
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
-
-    static let uploadGradient = LinearGradient(
-        colors: [Color(red: 0.07, green: 0.15, blue: 0.32), Color(red: 0.14, green: 0.30, blue: 0.64)],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
+    static let actionFill = Color(red: 0.012, green: 0.405, blue: 0.354)
+    static let sun = Color(red: 1, green: 0.808, blue: 0.44)
+    static let accent = adaptive(light: 0x00685B, dark: 0x73E3C3)
+    static let ink = adaptive(light: 0x112F2A, dark: 0xECFAF4)
+    static let muted = adaptive(light: 0x485E59, dark: 0xAEC7BE)
+    static let success = adaptive(light: 0x15663A, dark: 0x8AE1A5)
+    static let failure = adaptive(light: 0xB12636, dark: 0xFFA09A)
+    static let attention = adaptive(light: 0x92460A, dark: 0xFFD08F)
+    static let canvas = adaptive(light: 0xF4F7F3, dark: 0x101B1B)
+    static let sidebar = adaptive(light: 0xE5EFE9, dark: 0x132322)
+    static let surfaceFill = adaptive(light: 0xFFFFFF, dark: 0x1B2D2B)
+    static let insetFill = adaptive(light: 0xE7EFEB, dark: 0x253C38)
+    static let softAccent = adaptive(light: 0xDFF3E9, dark: 0x214B40)
     static let cardCornerRadius: CGFloat = 14
-    static let hairline = Color.primary.opacity(0.10)
+    static let hairline = adaptive(light: 0xDAE6DF, dark: 0x344D47)
 
-    private static func adaptive(
-        light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)
-    ) -> Color {
+    private static func adaptive(light: UInt32, dark: UInt32) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
-            let components = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
-            return NSColor(srgbRed: components.0, green: components.1, blue: components.2, alpha: 1)
+            let rgb = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: CGFloat((rgb >> 16) & 255) / 255,
+                           green: CGFloat((rgb >> 8) & 255) / 255,
+                           blue: CGFloat(rgb & 255) / 255, alpha: 1)
         })
     }
 }
@@ -44,6 +34,7 @@ struct ActionButtonStyle: ButtonStyle {
         case secondary
         case primary
         case quiet
+        case tinted
     }
 
     var emphasis: Emphasis = .secondary
@@ -78,7 +69,8 @@ struct ActionButtonStyle: ButtonStyle {
 
         private var foreground: Color {
             if emphasis == .primary { return .white }
-            if configuration.role == .destructive { return .red }
+            if configuration.role == .destructive { return PicWingTheme.failure }
+            if emphasis == .tinted { return PicWingTheme.accent }
             return emphasis == .quiet ? .secondary : .primary
         }
 
@@ -86,7 +78,11 @@ struct ActionButtonStyle: ButtonStyle {
             let pressed = isEnabled && configuration.isPressed
             let hovered = isEnabled && isHovering
             if emphasis == .primary {
-                return PicWingTheme.actionBlue.opacity(pressed ? 0.78 : hovered ? 0.9 : 1)
+                return PicWingTheme.actionFill.opacity(pressed ? 0.78 : hovered ? 0.9 : 1)
+            }
+            if emphasis == .tinted {
+                return pressed ? PicWingTheme.accent.opacity(0.22) :
+                    hovered ? PicWingTheme.accent.opacity(0.16) : PicWingTheme.softAccent
             }
             return Color.primary.opacity(pressed ? 0.14 : hovered ? 0.10 : emphasis == .quiet ? 0 : 0.055)
         }
@@ -101,10 +97,11 @@ struct SettingsPageTitle: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
                 .font(.system(size: 27, weight: .bold))
+                .foregroundStyle(PicWingTheme.ink)
                 .accessibilityAddTraits(.isHeader)
             Text(subtitle)
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(PicWingTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -221,7 +218,7 @@ enum S3ProviderPreset: String, CaseIterable, Identifiable {
         case .aliyunOSS: return Color(red: 0.12, green: 0.48, blue: 0.95)
         case .tencentCOS: return Color(red: 0.06, green: 0.62, blue: 0.90)
         case .minio: return Color(red: 0.80, green: 0.18, blue: 0.34)
-        case .custom: return Color(red: 0.38, green: 0.45, blue: 0.90)
+        case .custom: return PicWingTheme.actionFill
         }
     }
 
@@ -338,27 +335,25 @@ struct PicWingBrandMark: View {
     var size: CGFloat = 30
 
     var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
-                .fill(PicWingTheme.brandGradient)
-                .frame(width: size, height: size)
-                .shadow(color: .black.opacity(0.14), radius: 3, y: 1.5)
-
-            RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [.white.opacity(0.38), .white.opacity(0.06)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 0.75
-                )
-                .frame(width: size, height: size)
-
-            Image(systemName: "icloud.and.arrow.up.fill")
-                .font(.system(size: size * 0.45, weight: .semibold))
-                .foregroundStyle(.white)
+        Canvas { context, size in
+            context.withCGContext { cg in
+                PicWingArtwork.drawMark(in: cg, rect: CGRect(origin: .zero, size: size), compact: size.width < 32)
+            }
         }
+        .frame(width: size, height: size)
+        .shadow(color: PicWingTheme.actionFill.opacity(0.16), radius: 2, y: 1)
+        .accessibilityHidden(true)
+    }
+}
+
+struct PicWingWordmark: View {
+    var size: CGFloat = 17
+
+    var body: some View {
+        Text("PicWing")
+            .font(.system(size: size, weight: .heavy, design: .rounded))
+            .tracking(-0.45)
+            .foregroundStyle(PicWingTheme.ink)
     }
 }
 
@@ -393,7 +388,7 @@ struct KeycapBadge: View {
             ForEach(keys, id: \.self) { key in
                 Text(key)
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(PicWingTheme.muted)
                     .padding(.horizontal, 4.5)
                     .padding(.vertical, 1.5)
                     .background(
@@ -444,14 +439,14 @@ struct SlidingFormatSwitcher: View {
                 } label: {
                     Text(format.displayName)
                         .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? .primary : .secondary)
+                        .foregroundStyle(isSelected ? Color.white : PicWingTheme.muted)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4.5)
                         .background {
                             if isSelected {
                                 RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                                    .fill(PicWingTheme.surfaceFill)
-                                    .shadow(color: .black.opacity(0.09), radius: 1.5, y: 0.75)
+                                    .fill(PicWingTheme.actionFill)
+                                    .shadow(color: PicWingTheme.actionFill.opacity(0.16), radius: 1.5, y: 0.75)
                                     .matchedGeometryEffect(id: "formatPill", in: pillNamespace)
                             }
                         }
@@ -495,7 +490,7 @@ struct SettingsCard<Content: View>: View {
                     if let subtitle {
                         Text(subtitle)
                             .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(PicWingTheme.muted)
                     }
                 }
                 .padding(.horizontal, 18)
@@ -547,7 +542,7 @@ struct CodeBlockView: View {
                     Text(copied ? "已复制" : copyLabel)
                         .font(.system(size: 12, weight: .medium))
                 }
-                .foregroundStyle(copied ? .green : .primary)
+                .foregroundStyle(copied ? PicWingTheme.success : .primary)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
                 .background(

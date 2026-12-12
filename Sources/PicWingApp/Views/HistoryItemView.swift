@@ -82,7 +82,7 @@ struct HistoryItemView: View {
                     Label(needsCheck ? "复查" : "复制", systemImage: needsCheck ? "arrow.clockwise" : "doc.on.doc")
                 }
             }
-            .buttonStyle(ActionButtonStyle()).disabled(checking)
+            .buttonStyle(ActionButtonStyle(emphasis: needsCheck ? .secondary : .tinted)).disabled(checking)
             .accessibilityLabel(actionTitle).help(actionTitle)
             if layout == .gallery { Spacer(minLength: 0) }
             Menu { menuItems } label: {
