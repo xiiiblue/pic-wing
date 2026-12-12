@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-VERSION="0.3.0"
-BUILD_NUMBER="3"
+VERSION="0.4.0"
+BUILD_NUMBER="4"
 UNIVERSAL_DMG=false
 BUILD_ARGS=(-c release)
 
@@ -17,11 +17,17 @@ elif [[ "$#" -ne 0 ]]; then
     exit 2
 fi
 
+DIST_DIR="$ROOT_DIR/dist"
+mkdir -p "$DIST_DIR"
+DMG_NAME="PicWing-v$VERSION-macOS-universal.dmg"
+if "$UNIVERSAL_DMG" && [[ -e "$DIST_DIR/$DMG_NAME" || -L "$DIST_DIR/$DMG_NAME" ]]; then
+    printf '已存在同名镜像，保留原文件。请先移走旧镜像或更新版本号。\n%s\n' "$DIST_DIR/$DMG_NAME" >&2
+    exit 1
+fi
+
 swift build "${BUILD_ARGS[@]}" --product PicWing
 BIN_DIR="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)"
 
-DIST_DIR="$ROOT_DIR/dist"
-mkdir -p "$DIST_DIR"
 STAGE_DIR="$(mktemp -d "$DIST_DIR/.picwing-package.XXXXXX")"
 trap 'rm -r "$STAGE_DIR"' EXIT
 APP_DIR="$STAGE_DIR/PicWing.app"
@@ -82,7 +88,6 @@ codesign --verify --deep --strict --all-architectures "$APP_DIR"
 
 if "$UNIVERSAL_DMG"; then
     xcrun lipo -archs "$MACOS_DIR/PicWing" | tr ' ' '\n' | sort | diff - <(printf 'arm64\nx86_64\n')
-    DMG_NAME="PicWing-v$VERSION-macOS-universal.dmg"
     DMG_ROOT="$STAGE_DIR/disk-image"
     mkdir "$DMG_ROOT"
     ditto "$APP_DIR" "$DMG_ROOT/PicWing.app"
@@ -104,6 +109,7 @@ if ! mv "$APP_DIR" "$DEST_APP"; then
 fi
 printf '已生成 %s\n' "$DEST_APP"
 if "$UNIVERSAL_DMG"; then
-    mv "$STAGE_DIR/$DMG_NAME" "$DIST_DIR/$DMG_NAME"
+    # 镜像与临时文件位于同一卷，使用硬链接防止并行打包时覆盖同名产物。
+    ln "$STAGE_DIR/$DMG_NAME" "$DIST_DIR/$DMG_NAME"
     printf '已生成 %s\n' "$DIST_DIR/$DMG_NAME"
 fi
