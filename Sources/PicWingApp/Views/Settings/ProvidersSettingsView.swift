@@ -32,9 +32,7 @@ struct ProvidersSettingsView: View {
                     .background(RoundedRectangle(cornerRadius: 8).fill(Color.red.opacity(0.1)))
                 }
 
-                if appState.configuration.providers.isEmpty {
-                    emptyStateCard
-                } else {
+                if !appState.configuration.providers.isEmpty {
                     VStack(spacing: 10) {
                         ForEach(appState.configuration.providers) { provider in
                             ProviderRowCard(
@@ -92,79 +90,66 @@ struct ProvidersSettingsView: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 16) {
-            SettingsPageTitle(title: "图床管理", subtitle: "选择默认上传目标，管理存储桶、GitHub仓库与密钥。")
-            Menu {
-                Section("S3 兼容对象存储") {
-                    ForEach(S3ProviderPreset.allCases) { preset in
-                        Button(preset.title) {
-                            editingContext = ProviderEditContext(
-                                provider: preset.makeConfiguration(),
-                                preset: preset,
-                                isNew: true
-                            )
-                        }
-                    }
-                }
-                Divider()
-                Button("GitHub 仓库图床") {
-                    editingContext = ProviderEditContext(
-                        provider: .githubTemplate(),
-                        preset: nil,
-                        isNew: true
-                    )
-                }
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: "plus")
-                        .font(.system(size: 11, weight: .bold))
-                    Text("新增图床")
-                        .font(.system(size: 12.5, weight: .semibold))
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 9, weight: .bold))
-                        .opacity(0.85)
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6.5)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(PicWingTheme.actionFill)
-                )
+            SettingsPageTitle(
+                title: "图床管理",
+                subtitle: appState.configuration.providers.isEmpty
+                    ? "添加第一个图床后即可上传图片。访问密钥保存在本机钥匙串。"
+                    : "选择默认上传目标，管理存储桶、GitHub仓库与密钥。"
+            )
+            if !appState.configuration.providers.isEmpty {
+                addProviderMenu
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
         }
     }
 
-    private var emptyStateCard: some View {
-        HStack(spacing: 14) {
-            Image(systemName: "photo.on.rectangle.angled")
-                .font(.system(size: 23, weight: .medium))
-                .foregroundStyle(.white)
-                .frame(width: 46, height: 46)
-                .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("添加第一个图床")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text("从下方选择服务商。访问密钥保存在本机钥匙串。")
-                    .font(.callout)
-                    .foregroundStyle(.white.opacity(0.82))
-                    .fixedSize(horizontal: false, vertical: true)
+    private var addProviderMenu: some View {
+        Menu {
+            Section("S3 兼容对象存储") {
+                ForEach(S3ProviderPreset.allCases) { preset in
+                    Button(preset.title) {
+                        editingContext = ProviderEditContext(
+                            provider: preset.makeConfiguration(),
+                            preset: preset,
+                            isNew: true
+                        )
+                    }
+                }
             }
-            Spacer(minLength: 0)
+            Divider()
+            Button("GitHub 仓库图床") {
+                editingContext = ProviderEditContext(
+                    provider: .githubTemplate(),
+                    preset: nil,
+                    isNew: true
+                )
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "plus")
+                    .font(.system(size: 11, weight: .bold))
+                Text("新增图床")
+                    .font(.system(size: 12.5, weight: .semibold))
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .opacity(0.85)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6.5)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(PicWingTheme.actionFill)
+            )
         }
-        .padding(18)
-        .background { LandscapeBackdrop(style: .provider) }
-        .clipShape(RoundedRectangle(cornerRadius: PicWingTheme.cardCornerRadius, style: .continuous))
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
     }
 
     private var quickAddPresetsCard: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("服务商预设")
+                Text(appState.configuration.providers.isEmpty ? "选择服务商" : "服务商预设")
                     .font(.system(size: 15, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()

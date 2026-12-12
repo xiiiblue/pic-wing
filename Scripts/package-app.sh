@@ -4,8 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-VERSION="0.4.1"
-BUILD_NUMBER="5"
+VERSION="0.4.2"
+BUILD_NUMBER="6"
 UNIVERSAL_DMG=false
 BUILD_ARGS=(-c release)
 

@@ -3,21 +3,21 @@ import PicWingCore
 import SwiftUI
 
 enum PicWingTheme {
-    static let actionFill = Color(red: 0.012, green: 0.405, blue: 0.354)
-    static let sun = Color(red: 1, green: 0.808, blue: 0.44)
-    static let accent = adaptive(light: 0x00685B, dark: 0x73E3C3)
-    static let ink = adaptive(light: 0x112F2A, dark: 0xECFAF4)
-    static let muted = adaptive(light: 0x485E59, dark: 0xAEC7BE)
-    static let success = adaptive(light: 0x15663A, dark: 0x8AE1A5)
+    static let actionFill = Color(red: 0.16, green: 0.34, blue: 0.83)
+    static let accent = adaptive(light: 0x2451C6, dark: 0x96B6FF)
+    static let ink = adaptive(light: 0x191A1D, dark: 0xF7F7F9)
+    static let muted = adaptive(light: 0x60636C, dark: 0xB9BBC3)
+    static let success = adaptive(light: 0x18623A, dark: 0x91E1AE)
     static let failure = adaptive(light: 0xB12636, dark: 0xFFA09A)
     static let attention = adaptive(light: 0x92460A, dark: 0xFFD08F)
-    static let canvas = adaptive(light: 0xF4F7F3, dark: 0x101B1B)
-    static let sidebar = adaptive(light: 0xE5EFE9, dark: 0x132322)
-    static let surfaceFill = adaptive(light: 0xFFFFFF, dark: 0x1B2D2B)
-    static let insetFill = adaptive(light: 0xE7EFEB, dark: 0x253C38)
-    static let softAccent = adaptive(light: 0xDFF3E9, dark: 0x214B40)
-    static let cardCornerRadius: CGFloat = 14
-    static let hairline = adaptive(light: 0xDAE6DF, dark: 0x344D47)
+    static let canvas = adaptive(light: 0xF6F6F8, dark: 0x19191B)
+    static let sidebar = adaptive(light: 0xEDEDF0, dark: 0x202023)
+    static let surfaceFill = adaptive(light: 0xFFFFFF, dark: 0x262629)
+    static let insetFill = adaptive(light: 0xE9E9ED, dark: 0x323236)
+    static let selectionFill = adaptive(light: 0xFFFFFF, dark: 0x56565D)
+    static let softAccent = adaptive(light: 0xEDF2FF, dark: 0x283654)
+    static let hairline = adaptive(light: 0xE2E2E7, dark: 0x3D3D42)
+    static let cardCornerRadius: CGFloat = 12
 
     private static func adaptive(light: UInt32, dark: UInt32) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -34,7 +34,6 @@ struct ActionButtonStyle: ButtonStyle {
         case secondary
         case primary
         case quiet
-        case tinted
     }
 
     var emphasis: Emphasis = .secondary
@@ -70,7 +69,6 @@ struct ActionButtonStyle: ButtonStyle {
         private var foreground: Color {
             if emphasis == .primary { return .white }
             if configuration.role == .destructive { return PicWingTheme.failure }
-            if emphasis == .tinted { return PicWingTheme.accent }
             return emphasis == .quiet ? .secondary : .primary
         }
 
@@ -79,10 +77,6 @@ struct ActionButtonStyle: ButtonStyle {
             let hovered = isEnabled && isHovering
             if emphasis == .primary {
                 return PicWingTheme.actionFill.opacity(pressed ? 0.78 : hovered ? 0.9 : 1)
-            }
-            if emphasis == .tinted {
-                return pressed ? PicWingTheme.accent.opacity(0.22) :
-                    hovered ? PicWingTheme.accent.opacity(0.16) : PicWingTheme.softAccent
             }
             return Color.primary.opacity(pressed ? 0.14 : hovered ? 0.10 : emphasis == .quiet ? 0 : 0.055)
         }
@@ -335,14 +329,10 @@ struct PicWingBrandMark: View {
     var size: CGFloat = 30
 
     var body: some View {
-        Canvas { context, size in
-            context.withCGContext { cg in
-                PicWingArtwork.drawMark(in: cg, rect: CGRect(origin: .zero, size: size), compact: size.width < 32)
-            }
-        }
-        .frame(width: size, height: size)
-        .shadow(color: PicWingTheme.actionFill.opacity(0.16), radius: 2, y: 1)
-        .accessibilityHidden(true)
+        Path(PicWingArtwork.wing(in: CGRect(x: 0, y: 0, width: size, height: size)))
+            .fill(PicWingTheme.ink)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 
@@ -351,8 +341,8 @@ struct PicWingWordmark: View {
 
     var body: some View {
         Text("PicWing")
-            .font(.system(size: size, weight: .heavy, design: .rounded))
-            .tracking(-0.45)
+            .font(.system(size: size, weight: .semibold))
+            .tracking(-0.5)
             .foregroundStyle(PicWingTheme.ink)
     }
 }
@@ -365,13 +355,7 @@ struct SidebarIconBadge: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.27, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [color, color.opacity(0.80)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
+                .fill(color)
                 .frame(width: size, height: size)
             Image(systemName: systemImage)
                 .font(.system(size: size * 0.48, weight: .semibold))
@@ -439,14 +423,14 @@ struct SlidingFormatSwitcher: View {
                 } label: {
                     Text(format.displayName)
                         .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
-                        .foregroundStyle(isSelected ? Color.white : PicWingTheme.muted)
+                        .foregroundStyle(isSelected ? PicWingTheme.ink : PicWingTheme.muted)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4.5)
                         .background {
                             if isSelected {
                                 RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                                    .fill(PicWingTheme.actionFill)
-                                    .shadow(color: PicWingTheme.actionFill.opacity(0.16), radius: 1.5, y: 0.75)
+                                    .fill(PicWingTheme.selectionFill)
+                                    .shadow(color: .black.opacity(0.13), radius: 1.5, y: 0.75)
                                     .matchedGeometryEffect(id: "formatPill", in: pillNamespace)
                             }
                         }

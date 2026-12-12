@@ -22,34 +22,52 @@ final class BrandArtworkTests: XCTestCase {
         }
     }
 
-    func testSunAboveRightFacingBirdInSmallIconAndUploadSample() throws {
-        for (side, appIcon) in [(32, true), (72, false)] {
-            let image = try XCTUnwrap(NSBitmapImageRep(data: PicWingArtwork.png(pixels: side, appIcon: appIcon)))
-            // 在三个区域查找颜色特征，避免依赖某个像素的精确颜色或抗锯齿方式。
-            var sun = 0, wing = 0, head = 0
-            for y in 0..<(side / 2) {
+    @MainActor
+    func testMonochromeWingInSmallIconsAndUploadSample() async throws {
+        let samples = [
+            (16, try PicWingArtwork.png(pixels: 16, appIcon: true)),
+            (32, try PicWingArtwork.png(pixels: 32, appIcon: true)),
+            (72, try AppState.testImage)
+        ]
+        for (side, data) in samples {
+            let image = try XCTUnwrap(NSBitmapImageRep(data: data))
+            XCTAssertEqual(image.pixelsWide, side)
+            XCTAssertEqual(image.pixelsHigh, side)
+            // 只统计不透明区域的明暗面积，允许小尺寸的边缘混色与阴影。
+            var light = 0, dark = 0, colored = 0
+            for y in 0..<side {
                 for x in 0..<side {
                     let color = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
-                    guard color.alphaComponent > 0.8, color.redComponent > 0.7 else { continue }
-                    if color.blueComponent < 0.65, x > side * 2 / 3, y < side / 3 { sun += 1 }
-                    if color.blueComponent > 0.8, x < side / 3, y < side * 2 / 5 { wing += 1 }
-                    if color.blueComponent > 0.8, x > side * 2 / 3, y > side / 3 { head += 1 }
+                    guard color.alphaComponent > 0.9 else { continue }
+                    let low = min(color.redComponent, color.greenComponent, color.blueComponent)
+                    let high = max(color.redComponent, color.greenComponent, color.blueComponent)
+                    if low > 0.8 { light += 1 }
+                    if high < 0.35 { dark += 1 }
+                    if high - low > 0.15 { colored += 1 }
                 }
             }
-            XCTAssertGreaterThan(sun, 2, "\(side)像素图的右上方应有太阳")
-            XCTAssertGreaterThan(wing, 2, "\(side)像素图的左上方应有翼尖")
-            XCTAssertGreaterThan(head, 2, "\(side)像素图的右侧应有朝向太阳的鸟头")
+            XCTAssertGreaterThan(light, side * side / 40, "\(side)像素图应有清晰的白翼")
+            XCTAssertGreaterThan(dark, side * side / 5, "\(side)像素图应保留墨色背景")
+            XCTAssertLessThan(colored, side * side / 100, "\(side)像素图应保持单色")
         }
     }
 
     @MainActor
-    func testMenuTemplateAndUploadSample() async throws {
+    func testMenuTemplateHasVisibleSilhouetteAndClearBackground() async throws {
         let template = StatusBarController.menuBarMark
         XCTAssertTrue(template.isTemplate)
         XCTAssertEqual(template.size, NSSize(width: 20, height: 20))
-        let sample = try XCTUnwrap(NSBitmapImageRep(data: AppState.testImage))
-        XCTAssertEqual(sample.pixelsWide, 72)
-        XCTAssertEqual(sample.pixelsHigh, 72)
+        let data = try XCTUnwrap(template.tiffRepresentation)
+        let mask = try XCTUnwrap(NSBitmapImageRep(data: data))
+        var coverage: CGFloat = 0
+        for y in 0..<mask.pixelsHigh {
+            for x in 0..<mask.pixelsWide {
+                coverage += try XCTUnwrap(mask.colorAt(x: x, y: y)).alphaComponent
+            }
+        }
+        coverage /= CGFloat(mask.pixelsWide * mask.pixelsHigh)
+        XCTAssertGreaterThan(coverage, 0.04)
+        XCTAssertLessThan(coverage, 0.7)
     }
 
     @MainActor
@@ -61,7 +79,10 @@ final class BrandArtworkTests: XCTestCase {
                 ("强调色与卡片", PicWingTheme.accent, PicWingTheme.surfaceFill),
                 ("说明文字与画布", PicWingTheme.muted, PicWingTheme.canvas),
                 ("说明文字与卡片", PicWingTheme.muted, PicWingTheme.surfaceFill),
-                ("提示按钮文字", PicWingTheme.accent, PicWingTheme.softAccent),
+                ("悬停时的上传图标", PicWingTheme.accent, PicWingTheme.softAccent),
+                ("悬停时的上传说明", PicWingTheme.muted, PicWingTheme.softAccent),
+                ("当前复制格式", PicWingTheme.ink, PicWingTheme.selectionFill),
+                ("其他复制格式", PicWingTheme.muted, PicWingTheme.insetFill),
                 ("错误消息", PicWingTheme.failure, PicWingTheme.canvas),
                 ("验证成功", PicWingTheme.success, PicWingTheme.surfaceFill),
                 ("验证提醒", PicWingTheme.attention, PicWingTheme.surfaceFill),

@@ -168,7 +168,9 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
     static let menuBarMark: NSImage = {
         let image = NSImage(size: NSSize(width: 20, height: 20), flipped: true) { rect in
             guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            PicWingArtwork.drawBird(in: context, rect: rect, monochrome: true)
+            context.addPath(PicWingArtwork.wing(in: rect))
+            context.setFillColor(CGColor(gray: 0, alpha: 1))
+            context.fillPath()
             return true
         }
         image.isTemplate = true
@@ -197,7 +199,7 @@ final class StatusBarController: NSObject, NSPopoverDelegate {
             case .uploading:
                 status = "正在上传"
                 symbolName = "arrow.up.circle.fill"
-                tintColor = .systemTeal
+                tintColor = .systemBlue
             case .success:
                 status = "上传成功"
                 symbolName = "checkmark.circle.fill"

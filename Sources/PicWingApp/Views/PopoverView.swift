@@ -17,8 +17,8 @@ struct PopoverView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header.frame(height: 58)
-            uploadArea.frame(height: 118)
+            header.frame(height: 62)
+            uploadArea.frame(height: 114)
             quickActions.frame(height: 58)
             Divider()
             contentHeader.frame(height: 46)
@@ -48,8 +48,8 @@ struct PopoverView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 9) {
-            PicWingBrandMark(size: 32)
+        HStack(spacing: 6) {
+            PicWingBrandMark(size: 28)
             PicWingWordmark(size: 18)
             Spacer(minLength: 4)
             if let target {
@@ -70,6 +70,7 @@ struct PopoverView: View {
                         .lineLimit(1).truncationMode(.middle)
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.visible)
+                .tint(PicWingTheme.ink)
                 .frame(maxWidth: 194, alignment: .trailing)
                 .help("切换图床，当前为\(target.name)")
                 .disabled(app.isUploading)
@@ -85,11 +86,10 @@ struct PopoverView: View {
 
     private var uploadArea: some View {
         ZStack {
-            LandscapeBackdrop(style: app.isUploading || !app.configurationLoaded ? .quiet : target == nil ? .welcome : .upload)
             if !app.configurationLoaded {
                 VStack(spacing: 10) {
                     Text("配置文件无法读取，已暂停上传").font(.headline)
-                    Button("查看恢复说明") { onOpenSettings(.general) }.buttonStyle(.plain).underline()
+                    Button("查看恢复说明") { onOpenSettings(.general) }.buttonStyle(.link)
                 }
             } else if app.isUploading {
                 progress
@@ -97,23 +97,20 @@ struct PopoverView: View {
                 HStack(spacing: 14) {
                     VStack(alignment: .leading, spacing: 7) {
                         Text("先连接一个图床").font(.system(size: 18, weight: .semibold))
-                        Text("支持Cloudflare R2、S3与GitHub").font(.callout).opacity(0.86)
+                        Text("支持Cloudflare R2、S3与GitHub").font(.callout).foregroundStyle(PicWingTheme.muted)
                     }
                     Spacer(minLength: 0)
                     Button("添加图床") { onOpenSettings(.providers) }
-                        .buttonStyle(.plain).fontWeight(.semibold)
-                        .foregroundStyle(Color(red: 0.04, green: 0.21, blue: 0.19))
-                        .padding(.horizontal, 14).padding(.vertical, 9)
-                        .background(PicWingTheme.sun, in: RoundedRectangle(cornerRadius: 8))
+                        .buttonStyle(ActionButtonStyle(emphasis: .primary))
                 }
                 .padding(.horizontal, 21)
             } else {
                 HStack(spacing: 0) {
                     Button { app.chooseAndUploadFiles() } label: {
-                        UploadTile(title: "选择图片", subtitle: "也可拖入图片上传", symbol: "photo.badge.plus")
+                        UploadTile(title: "选择图片", subtitle: "或拖入图片上传", symbol: "photo.badge.plus")
                     }
                     .buttonStyle(TileButtonStyle())
-                    Rectangle().fill(.white.opacity(0.23)).frame(width: 1, height: 74)
+                    Rectangle().fill(PicWingTheme.hairline).frame(width: 1, height: 66)
                     Button { app.uploadPreviewedClipboard() } label: {
                         UploadTile(title: app.clipboardHasImage ? "上传剪贴板 · \(app.clipboardImageCount)张" : "上传剪贴板",
                                    subtitle: clipboardCaption, symbol: "doc.on.clipboard",
@@ -127,7 +124,8 @@ struct PopoverView: View {
                             Button { showClipboardFiles = true } label: {
                                 Image(systemName: "list.bullet").font(.system(size: 13, weight: .medium))
                                     .frame(width: 30, height: 28)
-                                    .background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 7))
+                                    .foregroundStyle(PicWingTheme.muted)
+                                    .background(PicWingTheme.canvas, in: RoundedRectangle(cornerRadius: 7))
                             }
                             .buttonStyle(.plain).padding(8)
                             .accessibilityLabel("查看剪贴板中全部\(app.clipboardImageCount)张图片")
@@ -140,8 +138,15 @@ struct PopoverView: View {
                 }
             }
         }
-        .foregroundStyle(.white)
-        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .foregroundStyle(PicWingTheme.ink)
+        .background(PicWingTheme.surfaceFill)
+        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                .strokeBorder(PicWingTheme.hairline, lineWidth: 1)
+                .allowsHitTesting(false)
+        }
     }
 
     private var clipboardCaption: String {
@@ -161,8 +166,7 @@ struct PopoverView: View {
                 Spacer()
                 if app.canCancelUpload {
                     Button("取消任务") { app.cancelManualUpload() }
-                        .buttonStyle(.plain).padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(.white.opacity(0.16), in: RoundedRectangle(cornerRadius: 7))
+                        .buttonStyle(ActionButtonStyle())
                 }
             }
             let info = app.uploadProgress
@@ -171,13 +175,13 @@ struct PopoverView: View {
                     .progressViewStyle(UploadTrackStyle())
                     .accessibilityLabel("本批上传进度")
             } else {
-                ProgressView().progressViewStyle(.linear).tint(.white)
+                ProgressView().progressViewStyle(.linear).tint(PicWingTheme.accent)
             }
             HStack {
                 Text(info?.currentItem?.filename ?? "正在处理…").lineLimit(1).truncationMode(.middle)
                 Spacer()
                 if let info { Text("\(info.completed) / \(info.total)").monospacedDigit() }
-            }.font(.callout)
+            }.font(.callout).foregroundStyle(PicWingTheme.muted)
         }
         .padding(.horizontal, 20)
     }
@@ -188,7 +192,7 @@ struct PopoverView: View {
                 Label(app.markdownSession == nil ? "转换Markdown…" : "查看Markdown任务", systemImage: "doc.richtext")
                     .font(.system(size: 13, weight: .medium)).lineLimit(1)
             }
-            .buttonStyle(.plain).foregroundStyle(PicWingTheme.accent)
+            .buttonStyle(.plain).foregroundStyle(PicWingTheme.ink)
             .disabled(app.markdownSession == nil && (app.isUploading || target == nil))
             Spacer(minLength: 2)
             SlidingFormatSwitcher(selection: $app.configuration.outputFormat)
@@ -198,8 +202,14 @@ struct PopoverView: View {
 
     private var contentHeader: some View {
         HStack(spacing: 16) {
-            tab("最近上传", batch: false)
-            if hasBatch { tab("本批 · \(app.uploadItems.count)", batch: true) }
+            if hasBatch {
+                tab("最近上传", batch: false)
+                tab("本批 · \(app.uploadItems.count)", batch: true)
+            } else {
+                Text("最近上传").font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(PicWingTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
+            }
             Spacer()
             Button { onOpenSettings(.history) } label: {
                 HStack(spacing: 4) {
@@ -235,7 +245,7 @@ struct PopoverView: View {
         .overlay {
             if app.history.isEmpty {
                 VStack(spacing: 9) {
-                    Image(systemName: "photo.stack").font(.system(size: 25)).foregroundStyle(PicWingTheme.accent)
+                    Image(systemName: "photo.stack").font(.system(size: 25)).foregroundStyle(PicWingTheme.muted)
                     Text("暂无上传记录").font(.headline)
                     Text("上传成功后，可在这里再次复制链接。").font(.callout).foregroundStyle(PicWingTheme.muted)
                 }
@@ -310,8 +320,8 @@ private struct UploadTrackStyle: ProgressViewStyle {
     func makeBody(configuration: Configuration) -> some View {
         GeometryReader { geometry in
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.27))
-                Capsule().fill(PicWingTheme.sun)
+                Capsule().fill(PicWingTheme.insetFill)
+                Capsule().fill(PicWingTheme.accent)
                     .frame(width: geometry.size.width * (configuration.fractionCompleted ?? 0))
             }
         }
@@ -324,6 +334,7 @@ private struct UploadTile: View {
     let subtitle: String
     let symbol: String
     var preview: NSImage?
+    @Environment(\.isEnabled) private var enabled
 
     var body: some View {
         VStack(spacing: 5) {
@@ -333,13 +344,15 @@ private struct UploadTile: View {
                         .clipShape(RoundedRectangle(cornerRadius: 4))
                 } else {
                     Image(systemName: symbol)
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, PicWingTheme.sun)
-                        .font(.system(size: 25, weight: .medium))
+                        .symbolRenderingMode(.monochrome)
+                        .foregroundStyle(enabled ? PicWingTheme.accent : PicWingTheme.muted)
+                        .font(.system(size: 24, weight: .regular))
                 }
             }.frame(height: 32).padding(.bottom, 2).accessibilityHidden(true)
-            Text(title).font(.system(size: 15, weight: .semibold))
-            Text(subtitle).font(.system(size: 12, weight: .regular)).lineLimit(1).truncationMode(.middle).opacity(0.94)
+            Text(title).font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(enabled ? PicWingTheme.ink : PicWingTheme.muted)
+            Text(subtitle).font(.system(size: 12, weight: .regular)).lineLimit(1).truncationMode(.middle)
+                .foregroundStyle(PicWingTheme.muted)
         }
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -359,8 +372,8 @@ private struct TileButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .opacity(enabled ? 1 : 0.81)
-                .background(.white.opacity(enabled && hovering ? configuration.isPressed ? 0.13 : 0.065 : 0))
+                .background(configuration.isPressed ? PicWingTheme.insetFill :
+                            enabled && hovering ? PicWingTheme.softAccent : Color.clear)
                 .onHover { hovering = $0 }
         }
     }

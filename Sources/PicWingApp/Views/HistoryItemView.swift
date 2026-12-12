@@ -36,7 +36,9 @@ struct HistoryItemView: View {
                     details
                     Spacer(minLength: 0)
                     actions
-                }.padding(.horizontal, 11).padding(.vertical, 10)
+                }
+                .padding(.horizontal, 11)
+                .padding(.vertical, layout == .compact ? 13 : 10)
             }
         }
         .contextMenu { menuItems }
@@ -82,13 +84,14 @@ struct HistoryItemView: View {
                     Label(needsCheck ? "复查" : "复制", systemImage: needsCheck ? "arrow.clockwise" : "doc.on.doc")
                 }
             }
-            .buttonStyle(ActionButtonStyle(emphasis: needsCheck ? .secondary : .tinted)).disabled(checking)
+            .buttonStyle(ActionButtonStyle()).disabled(checking)
             .accessibilityLabel(actionTitle).help(actionTitle)
             if layout == .gallery { Spacer(minLength: 0) }
             Menu { menuItems } label: {
                 Image(systemName: "ellipsis").font(.system(size: 14, weight: .semibold)).frame(width: 24, height: 28)
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 26)
+            .tint(PicWingTheme.muted)
             .accessibilityLabel("\(record.filename)的更多操作")
         }
     }
